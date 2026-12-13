@@ -11,9 +11,22 @@
         <div class="window-drag-region"></div>
         <template src="rmlkit-window-buttons-start"/>
         <div class="title-left"><span class="title-card">{{ productName }}</span></div>
-        <div class="title-right"><template src="rmlkit-window-buttons-end"/></div>
+        <div class="title-right flex items-center gap-2">
+            <div class="flex items-center gap-2" data-if="session.loggedIn">
+                <span class="text-muted text-sm">{{ session.user }}</span>
+                <btn size="small" variant="ghost" data-event-click="showView('change-password')">Password</btn>
+                <btn size="small" variant="ghost" data-attrif-disabled="loggingOut.pending" data-event-click="logOut()">Log out</btn>
+            </div>
+            <template src="rmlkit-window-buttons-end"/>
+        </div>
     </header>
-    <main class="content" id="views"></main>
+    <div class="content flex flex-col items-center justify-center p-6" data-if="updateRequired">
+        <card title="Update required" description="This version of Rendavia is too old for the hub. Download the new version to continue." class="flex flex-col gap-4 w-90 box-border">
+            <btn variant="primary" icon="download" data-event-click="openDownloadPage()">Download Rendavia</btn>
+            <p class="text-muted text-sm" data-if="linkError != ''">{{ linkError }}</p>
+        </card>
+    </div>
+    <main class="content" id="views" data-if="!updateRequired"></main>
     <div id="tooltip" class="tooltip floating"></div>
 </body>
 </rml>

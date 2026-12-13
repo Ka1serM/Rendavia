@@ -1,0 +1,45 @@
+<div id="job" class="view flex flex-col gap-4 p-6 w-full max-w-2xl mx-auto box-border" nav="jobs">
+    <div class="flex items-center gap-4">
+        <btn size="small" variant="ghost" icon="arrow-left" data-event-click="showJobs()">Jobs</btn>
+    </div>
+    <p class="text-muted" data-if="job.loading && !job.ready">Loading...</p>
+    <div class="alert danger" data-if="job.error != ''"><p class="alert-title">{{ job.error }}</p></div>
+    <div class="flex flex-col gap-4" data-if="job.ready">
+        <div class="flex items-center justify-between gap-4">
+            <h1 class="text-2xl font-semibold truncate">{{ currentJob.name }}</h1>
+            <span data-attr-class="'badge ' + currentJob.tone">{{ currentJob.status }}</span>
+        </div>
+        <card class="flex flex-col gap-2 box-border">
+            <div class="flex items-center justify-between gap-4">
+                <span class="font-medium">Progress</span>
+                <span class="text-muted">{{ currentJob.frames }} frames</span>
+            </div>
+            <progress data-attr-value="currentJob.progress"/>
+        </card>
+        <card title="Scene" class="flex flex-col gap-2 box-border">
+            <p><span class="text-muted">File: </span>{{ job.data.report.blendPath }}</p>
+            <p><span class="text-muted">Frames: </span>{{ job.data.report.frameStart }} to {{ job.data.report.frameEnd }}, step {{ job.data.report.frameStep }}</p>
+            <p><span class="text-muted">Size: </span>{{ job.data.report.width }} x {{ job.data.report.height }}</p>
+            <p><span class="text-muted">Format: </span>{{ job.data.report.outputFormat }}</p>
+            <p><span class="text-muted">Created: </span>{{ currentJob.created }}</p>
+        </card>
+        <card title="Missing files" class="flex flex-col gap-2 box-border" data-if="job.data.report.missing.size > 0">
+            <p data-for="missing : job.data.report.missing" class="truncate">{{ missing.path }}</p>
+        </card>
+        <card title="Output" class="flex flex-col gap-2 box-border" data-if="job.data.outputs.size > 0">
+            <div data-for="file : job.data.outputs" class="flex items-center justify-between gap-4">
+                <span class="truncate">{{ file }}</span>
+                <btn size="small" variant="ghost" icon="download" data-attrif-disabled="linking.pending" data-event-click="downloadOutput(file)">Download</btn>
+            </div>
+        </card>
+        <div class="alert danger" data-if="linking.error != '' || downloadError != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}</p></div>
+        <div class="alert danger" data-if="cancelling.error != ''"><p class="alert-title">{{ cancelling.error }}</p></div>
+        <div class="flex items-center gap-4">
+            <btn variant="primary" icon="download" data-if="currentJob.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadOutput('')">Download zip</btn>
+            <btn data-if="currentJob.active" data-attrif-disabled="cancelling.pending" data-event-click="cancelJob()">Cancel job</btn>
+        </div>
+        <card title="Log" class="flex flex-col box-border" data-if="job.data.log != ''">
+            <p class="text-sm whitespace-pre">{{ job.data.log }}</p>
+        </card>
+    </div>
+</div>

@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include <RmlUi/Core/Types.h>
+#include <SDL3/SDL_video.h>
+
+#include "RmlKit/UI/Backend/Router.h"
+#include "RmlKit/UI/Models/Query.h"
+#include "RmlKit/UI/Models/State.h"
+#include "Shared/Api.h"
+
+namespace Rendavia::App {
+
+struct JobRow {
+    std::int64_t id = 0;
+    Rml::String name;
+    Rml::String status;
+    Rml::String tone;
+    Rml::String frames;
+    Rml::String created;
+    float progress = 0.0f;
+    bool active = false;
+
+    bool operator==(const JobRow&) const = default;
+};
+
+class JobsView final {
+public:
+    JobsView(RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window);
+
+private:
+    void apply(const JobSummary& changed);
+    void open(std::int64_t id);
+    void download(const Rml::String& file);
+
+    RmlKit::UI::Router& router;
+    SDL_Window* window;
+    RmlKit::UI::Query<Rendavia::myJobs> jobs;
+    RmlKit::UI::Derived<std::vector<JobRow>> jobRows;
+    RmlKit::UI::State<std::int64_t> selected;
+    RmlKit::UI::Query<Rendavia::job> detail;
+    RmlKit::UI::Derived<JobRow> current;
+    RmlKit::UI::Action<Rendavia::cancelJob> cancelling;
+    RmlKit::UI::Action<Rendavia::downloadLink> linking;
+    RmlKit::UI::State<Rml::String> downloadError;
+};
+
+}

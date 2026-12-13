@@ -1,0 +1,29 @@
+<div id="jobs" class="view flex flex-col gap-4 p-6 w-full max-w-2xl mx-auto box-border" nav="jobs">
+    <div class="flex items-center justify-between gap-4">
+        <h1 class="text-2xl font-semibold">Jobs</h1>
+        <btn size="small" data-event-click="showView('upload')">New job</btn>
+    </div>
+    <p class="text-muted" data-if="jobs.loading">Loading...</p>
+    <div class="alert danger" data-if="jobs.error != ''"><p class="alert-title">{{ jobs.error }}</p></div>
+    <empty data-if="jobs.ready && jobRows.size == 0" icon="folder" title="No jobs yet" text="Upload a Blender project to start a render."/>
+    <div class="table" data-if="jobRows.size > 0">
+        <div class="table-head">
+            <span class="flex-1">Name</span>
+            <span class="w-32">Status</span>
+            <span class="w-40">Frames</span>
+        </div>
+        <div data-for="row : jobRows">
+            <div class="table-row flex items-center gap-4" data-event-click="openJob(row.id)">
+                <div class="flex-1 flex flex-col">
+                    <span class="truncate font-medium">{{ row.name }}</span>
+                    <span class="text-muted text-sm">{{ row.created }}</span>
+                </div>
+                <span class="w-32"><span data-attr-class="'badge ' + row.tone">{{ row.status }}</span></span>
+                <div class="w-40 flex flex-col gap-1">
+                    <progress data-attr-value="row.progress"/>
+                    <span class="text-muted text-sm">{{ row.frames }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

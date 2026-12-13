@@ -1,0 +1,130 @@
+#include "App/Views/JobsView.h"
+
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <ranges>
+
+#include "RmlKit/UI/Backend/Download.h"
+
+namespace Rendavia::App {
+
+namespace {
+
+struct StatusLook {
+    const char* label;
+    const char* tone;
+};
+
+StatusLook look(const JobStatus status) {
+    switch (status) {
+    case JobStatus::Inspecting:
+        return {"Inspecting", "info"};
+    case JobStatus::NeedsFix:
+        return {"Needs a fix", "warning"};
+    case JobStatus::Waiting:
+        return {"Waiting", "outline"};
+    case JobStatus::Rendering:
+        return {"Rendering", "info"};
+    case JobStatus::Packing:
+        return {"Packing", "info"};
+    case JobStatus::Done:
+        return {"Done", "success"};
+    case JobStatus::Failed:
+        return {"Failed", "danger"};
+    case JobStatus::Cancelled:
+        return {"Cancelled", "outline"};
+    }
+    return {"Unknown", "danger"};
+}
+
+bool isActive(const JobStatus status) {
+    return status == JobStatus::Inspecting || status == JobStatus::Waiting || status == JobStatus::Rendering || status == JobStatus::Packing;
+}
+
+JobRow toRow(const JobSummary& job) {
+    const StatusLook status = look(job.status);
+    const std::chrono::sys_seconds created{std::chrono::seconds(job.createdAt)};
+    return {
+        .id = job.id,
+        .name = job.name,
+        .status = status.label,
+        .tone = status.tone,
+        .frames = std::format("{} / {}", job.framesDone, job.framesTotal),
+        .created = std::format("{:%Y-%m-%d %H:%M}", created),
+        .progress = job.framesTotal > 0 ? static_cast<float>(job.framesDone) / static_cast<float>(job.framesTotal) : 0.0f,
+        .active = isActive(job.status),
+    };
+}
+
+}
+
+JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window)
+    : router(router), window(window), jobs(scope, "jobs"), jobRows(scope, "jobRows",
+                                                                   [this] {
+                                                                       return jobs().data | std::views::transform(toRow) | std::ranges::to<std::vector>();
+                                                                   }),
+      selected(scope, "selectedJob"), detail(scope, "job",
+                                             [this] {
+                                                 return selected();
+                                             }),
+      current(scope, "currentJob",
+              [this] {
+                  return toRow(detail().data.summary);
+              }),
+      cancelling(scope, "cancelling"), linking(scope, "linking"), downloadError(scope, "downloadError") {
+    scope.getClient().on<jobChanged>([this](const JobSummary& changed) {
+        apply(changed);
+    });
+    RmlKit::UI::Model& model = scope.getModel();
+    model.on("openJob", [this](const std::int64_t id) {
+        open(id);
+    });
+    model.on("showJobs", [this] {
+        this->router.show("jobs");
+    });
+    model.on("cancelJob", [this] {
+        cancelling.run(selected());
+    });
+    model.on("downloadOutput", [this](const Rml::String& file) {
+        download(file);
+    });
+}
+
+void JobsView::apply(const JobSummary& changed) {
+    jobs.update([&](std::vector<JobSummary>& list) {
+        const auto found = std::ranges::find(list, changed.id, &JobSummary::id);
+        if (found == list.end())
+            list.insert(list.begin(), changed);
+        else
+            *found = changed;
+    });
+    if (changed.id != selected() || !detail().ready)
+        return;
+    if (changed.status != detail().data.summary.status) {
+        detail.refetch();
+        return;
+    }
+    detail.update([&](JobDetail& shown) {
+        shown.summary = changed;
+    });
+}
+
+void JobsView::open(const std::int64_t id) {
+    downloadError = "";
+    selected = id;
+    router.show("job");
+}
+
+void JobsView::download(const Rml::String& file) {
+    downloadError = "";
+    const Rml::String fileName = file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1);
+    linking.run(selected(), file, [this, fileName](const std::string& url) {
+        RmlKit::UI::download(window, url, fileName, [this](std::expected<std::filesystem::path, RmlKit::Core::Error> saved) {
+            if (!saved)
+                downloadError = saved.error().message;
+        });
+    });
+}
+
+}
