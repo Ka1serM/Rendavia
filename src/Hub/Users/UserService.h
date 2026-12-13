@@ -1,7 +1,55 @@
 #pragma once
 
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Hub/Database/Database.h"
+#include "Hub/Users/LoginLimiter.h"
+#include "RmlKit/Rpc/Method.h"
+#include "Shared/Api.h"
+
+namespace RmlKit::Rpc {
+class Server;
+}
+
 namespace Rendavia::Hub {
 
-class UserService final {};
+//! Uses its own connection, because the password handlers run on worker threads next to the other handlers.
+class UserService final {
+public:
+    UserService();
+
+    std::expected<void, RmlKit::Core::Error> open(const std::filesystem::path& databasePath);
+    void serve(RmlKit::Rpc::Server& server);
+
+    RmlKit::Rpc::Result<std::string> createAdmin(std::string_view name);
+    RmlKit::Rpc::Result<UserInfo> logIn(std::string_view name, std::string_view password, std::string_view address);
+    RmlKit::Rpc::Result<void> changePassword(std::string_view name, std::string_view oldPassword, std::string_view newPassword, std::string_view address);
+    RmlKit::Rpc::Result<UserInfo> me(std::string_view name);
+    RmlKit::Rpc::Result<std::vector<UserInfo>> users();
+    RmlKit::Rpc::Result<std::string> addUser(std::string_view name);
+    RmlKit::Rpc::Result<std::string> resetPassword(std::string_view name);
+    RmlKit::Rpc::Result<void> setDisabled(std::string_view admin, std::string_view name, bool disabled);
+
+private:
+    struct Stored {
+        UserInfo info;
+        std::string hash;
+    };
+
+    RmlKit::Rpc::Result<std::optional<Stored>> find(std::string_view name);
+    RmlKit::Rpc::Result<std::string> insert(std::string_view name, Role role);
+    RmlKit::Rpc::Result<void> storePassword(std::string_view name, std::string_view hash, bool mustChange);
+
+    std::mutex mutex;
+    Database database;
+    LoginLimiter addressFailures;
+    LoginLimiter nameFailures;
+    const std::string unknownUserHash;
+};
 
 }
