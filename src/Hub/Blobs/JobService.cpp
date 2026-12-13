@@ -1,0 +1,318 @@
+#include "Hub/Blobs/JobService.h"
+
+#include <algorithm>
+#include <ranges>
+#include <unordered_set>
+#include <utility>
+
+#include "Hub/Blobs/BlobStore.h"
+#include "Hub/Blobs/Sql.h"
+#include "Hub/Inspect/Inspector.h"
+
+namespace Rendavia::Hub {
+
+namespace {
+
+using RmlKit::Core::fail;
+
+constexpr auto integer = [](auto value) {
+    return static_cast<std::int64_t>(std::to_underlying(value));
+};
+
+bool isProjectPath(const std::string_view path) {
+    if (path.empty() || path.find_first_of("\\:") != std::string_view::npos)
+        return false;
+    return std::ranges::all_of(std::views::split(path, '/'), [](const auto part) {
+        const std::string_view name(part.begin(), part.end());
+        return !name.empty() && name != "." && name != "..";
+    });
+}
+
+Result<void> checkFiles(const std::vector<FileEntry>& files, const std::string_view blendPath) {
+    if (files.empty())
+        return fail("bad-request", "A job needs at least one file.");
+    std::unordered_set<std::string_view> paths;
+    paths.reserve(files.size());
+    for (const FileEntry& file : files) {
+        if (!isProjectPath(file.path))
+            return fail("bad-path", "The path " + file.path + " is not a relative path inside the project.");
+        if (!isBlobHash(file.hash))
+            return fail("bad-hash", "A blob hash is 64 lowercase hex digits.");
+        if (!paths.insert(file.path).second)
+            return fail("bad-path", "The path " + file.path + " is in the job twice.");
+    }
+    if (!blendPath.ends_with(".blend") || !paths.contains(blendPath))
+        return fail("bad-path", "The blend file must be one of the files of the job.");
+    return {};
+}
+
+bool cancellable(const JobStatus status) {
+    return status == JobStatus::Inspecting || status == JobStatus::NeedsFix || status == JobStatus::Waiting || status == JobStatus::Rendering;
+}
+
+bool resubmittable(const JobStatus status) {
+    return status == JobStatus::NeedsFix || status == JobStatus::Failed || status == JobStatus::Cancelled;
+}
+
+}
+
+JobService::JobService(Database& database, Scheduler& scheduler, Inspector& inspector, std::string image, std::function<std::int64_t()> clock)
+    : database(database), scheduler(scheduler), inspector(inspector), image(std::move(image)), clock(std::move(clock)) {}
+
+void JobService::serve(RmlKit::Rpc::Server& server) {
+    server.on<Rendavia::createJob>([this](const PersonCaller& caller, std::string name, std::vector<FileEntry> files, std::string blendPath,
+                                          Renderers renderers, std::vector<std::string> chosenUsers) {
+        return createJob(caller, name, files, blendPath, renderers, chosenUsers);
+    });
+    server.on<Rendavia::myJobs>([this](const PersonCaller& caller) {
+        return myJobs(caller);
+    });
+    server.on<Rendavia::allJobs>([this](const AdminCaller& caller) {
+        return allJobs(caller);
+    });
+    server.on<Rendavia::job>([this](const PersonCaller& caller, std::int64_t id) {
+        return job(caller, id);
+    });
+    server.on<Rendavia::cancelJob>([this](const PersonCaller& caller, std::int64_t id) {
+        return cancelJob(caller, id);
+    });
+    server.on<Rendavia::resubmitJob>([this](const PersonCaller& caller, std::int64_t id) {
+        return resubmitJob(caller, id);
+    });
+    server.on<Rendavia::userNames>([this](const PersonCaller& caller) {
+        return userNames(caller);
+    });
+}
+
+Result<std::int64_t> JobService::createJob(const PersonCaller& caller, const std::string_view name, const std::vector<FileEntry>& files,
+                                           const std::string_view blendPath, const Renderers renderers, const std::vector<std::string>& chosenUsers) {
+    if (name.empty() || name.size() > maxNameLength)
+        return fail("bad-request", "A job name has 1 to 200 characters.");
+    if (std::to_underlying(renderers) > std::to_underlying(Renderers::Chosen))
+        return fail("bad-request", "The renderers of the job are not valid.");
+    if (renderers != Renderers::Chosen && !chosenUsers.empty())
+        return fail("bad-request", "Only a job for chosen renderers names users.");
+    if (auto checked = checkFiles(files, blendPath); !checked)
+        return std::unexpected(checked.error());
+    Sql::Transaction transaction(database);
+    if (auto begun = transaction.begin(); !begun)
+        return std::unexpected(begun.error());
+    if (auto inserted = insertJob(caller, name, blendPath, renderers); !inserted)
+        return std::unexpected(inserted.error());
+    const std::int64_t id = database.lastInsertId();
+    for (const FileEntry& file : files)
+        if (auto added = insertFile(id, file); !added)
+            return std::unexpected(added.error());
+    for (const std::string& user : chosenUsers) {
+        const auto known = Sql::exists(database, "SELECT 1 FROM users WHERE name = ? AND disabled = 0", std::string_view(user));
+        if (!known)
+            return std::unexpected(known.error());
+        if (!*known)
+            return fail("unknown-user", "The hub has no user " + user + ".");
+        if (auto chosen = Sql::run(database, "INSERT OR IGNORE INTO job_chosen (job, user) VALUES (?, ?)", id, std::string_view(user)); !chosen)
+            return std::unexpected(chosen.error());
+    }
+    if (auto counted = Sql::run(database, "UPDATE blobs SET refs = refs + 1 WHERE hash IN (SELECT DISTINCT hash FROM job_files WHERE job = ?)", id); !counted)
+        return std::unexpected(counted.error());
+    if (auto committed = transaction.commit(); !committed)
+        return std::unexpected(committed.error());
+    inspector.inspect(id);
+    scheduler.announceJob(id);
+    return id;
+}
+
+Result<void> JobService::insertJob(const PersonCaller& caller, const std::string_view name, const std::string_view blendPath, const Renderers renderers) {
+    return Sql::run(database, "INSERT INTO jobs (owner, name, status, blend_path, image_digest, renderers, report, created) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
+                    std::string_view(caller.user), name, integer(JobStatus::Inspecting), blendPath, std::string_view(image), integer(renderers), clock());
+}
+
+Result<void> JobService::insertFile(const std::int64_t job, const FileEntry& file) {
+    auto blob = Sql::query(database, "SELECT size FROM blobs WHERE hash = ?", std::string_view(file.hash));
+    if (!blob)
+        return std::unexpected(blob.error());
+    const auto found = blob->step();
+    if (!found)
+        return std::unexpected(found.error());
+    if (!*found)
+        return fail("missing-blob", "The hub has no blob for " + file.path + ". Upload it first.");
+    if (blob->integer(0) != file.size)
+        return fail("bad-size", "The size of " + file.path + " does not match its blob.");
+    return Sql::run(database, "INSERT INTO job_files (job, path, hash, executable) VALUES (?, ?, ?, ?)", job, std::string_view(file.path),
+                    std::string_view(file.hash), file.executable ? 1 : 0);
+}
+
+Result<std::vector<JobSummary>> JobService::summaries(Statement& ids) {
+    std::vector<std::int64_t> found;
+    while (true) {
+        const auto row = ids.step();
+        if (!row)
+            return std::unexpected(row.error());
+        if (!*row)
+            break;
+        found.push_back(ids.integer(0));
+    }
+    std::vector<JobSummary> result;
+    result.reserve(found.size());
+    for (const std::int64_t id : found) {
+        auto summary = scheduler.summary(id);
+        if (!summary)
+            return std::unexpected(summary.error());
+        result.push_back(std::move(*summary));
+    }
+    return result;
+}
+
+Result<std::vector<JobSummary>> JobService::myJobs(const PersonCaller& caller) {
+    auto ids = Sql::query(database, "SELECT id FROM jobs WHERE owner = ? ORDER BY id DESC", std::string_view(caller.user));
+    if (!ids)
+        return std::unexpected(ids.error());
+    return summaries(*ids);
+}
+
+Result<std::vector<JobSummary>> JobService::allJobs(const AdminCaller&) {
+    auto ids = Sql::query(database, "SELECT id FROM jobs ORDER BY id DESC");
+    if (!ids)
+        return std::unexpected(ids.error());
+    return summaries(*ids);
+}
+
+Result<JobService::Owned> JobService::visibleJob(const PersonCaller& caller, const std::int64_t id) {
+    auto row = Sql::query(database, "SELECT owner, status FROM jobs WHERE id = ?", id);
+    if (!row)
+        return std::unexpected(row.error());
+    const auto found = row->step();
+    if (!found)
+        return std::unexpected(found.error());
+    if (!*found || (row->text(0) != caller.user && caller.role != Role::Admin))
+        return fail("not-found", "The hub has no such job.");
+    return Owned{.owner = std::string(row->text(0)), .status = static_cast<JobStatus>(row->integer(1))};
+}
+
+Result<JobDetail> JobService::job(const PersonCaller& caller, const std::int64_t id) {
+    if (auto visible = visibleJob(caller, id); !visible)
+        return std::unexpected(visible.error());
+    auto summary = scheduler.summary(id);
+    if (!summary)
+        return std::unexpected(summary.error());
+    JobDetail detail{.summary = std::move(*summary)};
+    auto row = Sql::query(database, "SELECT renderers, image_digest, report FROM jobs WHERE id = ?", id);
+    if (!row)
+        return std::unexpected(row.error());
+    if (auto stepped = row->step(); !stepped)
+        return std::unexpected(stepped.error());
+    detail.renderers = static_cast<Renderers>(row->integer(0));
+    detail.image = row->text(1);
+    if (!row->isNull(2)) {
+        auto report = readReport(row->text(2));
+        if (!report)
+            return std::unexpected(report.error());
+        detail.report = std::move(*report);
+    }
+    const auto readColumn = [&](const std::string_view sql, std::vector<std::string>& values) -> Result<void> {
+        auto rows = Sql::query(database, sql, id);
+        if (!rows)
+            return std::unexpected(rows.error());
+        while (true) {
+            const auto next = rows->step();
+            if (!next)
+                return std::unexpected(next.error());
+            if (!*next)
+                return {};
+            values.emplace_back(rows->text(0));
+        }
+    };
+    if (auto chosen = readColumn("SELECT user FROM job_chosen WHERE job = ? ORDER BY user", detail.chosenUsers); !chosen)
+        return std::unexpected(chosen.error());
+    if (auto outputs = readColumn("SELECT path FROM outputs WHERE job = ? ORDER BY path", detail.outputs); !outputs)
+        return std::unexpected(outputs.error());
+    auto log = taskLog(id);
+    if (!log)
+        return std::unexpected(log.error());
+    detail.log = std::move(*log);
+    return detail;
+}
+
+Result<std::string> JobService::taskLog(const std::int64_t id) {
+    auto rows = Sql::query(database, "SELECT frame_start, frame_end, log FROM tasks WHERE job = ? AND log IS NOT NULL AND log != '' ORDER BY frame_start", id);
+    if (!rows)
+        return std::unexpected(rows.error());
+    std::string log;
+    while (true) {
+        const auto next = rows->step();
+        if (!next)
+            return std::unexpected(next.error());
+        if (!*next)
+            return log;
+        log += "Frames " + std::to_string(rows->integer(0)) + "-" + std::to_string(rows->integer(1)) + ":\n";
+        log += rows->text(2);
+        log += '\n';
+    }
+}
+
+Result<void> JobService::cancelJob(const PersonCaller& caller, const std::int64_t id) {
+    const auto visible = visibleJob(caller, id);
+    if (!visible)
+        return std::unexpected(visible.error());
+    if (!cancellable(visible->status))
+        return fail("bad-state", "The job has ended and cannot be cancelled.");
+    Sql::Transaction transaction(database);
+    if (auto begun = transaction.begin(); !begun)
+        return begun;
+    if (auto stopped = Sql::run(database, "UPDATE jobs SET status = ?, finished = ? WHERE id = ?", integer(JobStatus::Cancelled), clock(), id); !stopped)
+        return stopped;
+    if (auto tasks = Sql::run(database, "UPDATE tasks SET status = ?, lease_until = NULL WHERE job = ? AND status IN (?, ?)", integer(TaskStatus::Failed), id,
+                              integer(TaskStatus::Queued), integer(TaskStatus::Leased));
+        !tasks)
+        return tasks;
+    if (auto committed = transaction.commit(); !committed)
+        return committed;
+    announce(id);
+    return {};
+}
+
+Result<void> JobService::resubmitJob(const PersonCaller& caller, const std::int64_t id) {
+    const auto visible = visibleJob(caller, id);
+    if (!visible)
+        return std::unexpected(visible.error());
+    if (visible->owner != caller.user)
+        return fail("not-found", "The hub has no such job.");
+    if (!resubmittable(visible->status))
+        return fail("bad-state", "Only a job that needs a fix, failed or was cancelled can be submitted again.");
+    Sql::Transaction transaction(database);
+    if (auto begun = transaction.begin(); !begun)
+        return begun;
+    for (const std::string_view table : {"tasks", "outputs", "job_accepts", "job_declines"})
+        if (auto cleared = Sql::run(database, "DELETE FROM " + std::string(table) + " WHERE job = ?", id); !cleared)
+            return cleared;
+    if (auto reset = Sql::run(database, "UPDATE jobs SET status = ?, image_digest = ?, report = NULL, finished = NULL WHERE id = ?",
+                              integer(JobStatus::Inspecting), std::string_view(image), id);
+        !reset)
+        return reset;
+    if (auto committed = transaction.commit(); !committed)
+        return committed;
+    inspector.inspect(id);
+    announce(id);
+    return {};
+}
+
+Result<std::vector<std::string>> JobService::userNames(const PersonCaller&) {
+    auto rows = Sql::query(database, "SELECT name FROM users WHERE disabled = 0 ORDER BY name");
+    if (!rows)
+        return std::unexpected(rows.error());
+    std::vector<std::string> names;
+    while (true) {
+        const auto next = rows->step();
+        if (!next)
+            return std::unexpected(next.error());
+        if (!*next)
+            return names;
+        names.emplace_back(rows->text(0));
+    }
+}
+
+void JobService::announce(const std::int64_t id) {
+    scheduler.announceJob(id);
+    scheduler.announceOffers();
+}
+
+}
