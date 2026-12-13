@@ -5,7 +5,7 @@
 namespace Rendavia::Hub {
 
 namespace {
-constexpr std::array<std::string_view, 1> steps{
+constexpr std::array<std::string_view, 2> steps{
     R"sql(
 CREATE TABLE users (name TEXT PRIMARY KEY, hash TEXT NOT NULL, role INTEGER NOT NULL, must_change INTEGER NOT NULL, disabled INTEGER NOT NULL);
 CREATE TABLE sessions (key TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name), expires INTEGER NOT NULL);
@@ -20,6 +20,9 @@ CREATE TABLE job_declines (job INTEGER NOT NULL REFERENCES jobs(id), node INTEGE
 CREATE TABLE tasks (id INTEGER PRIMARY KEY, job INTEGER NOT NULL REFERENCES jobs(id), frame_start INTEGER NOT NULL, frame_end INTEGER NOT NULL, status INTEGER NOT NULL, node INTEGER REFERENCES nodes(id), lease_until INTEGER, attempts INTEGER NOT NULL, log TEXT);
 CREATE INDEX tasks_queue ON tasks (status, job);
 CREATE TABLE outputs (job INTEGER NOT NULL REFERENCES jobs(id), path TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (job, path));
+)sql",
+    R"sql(
+ALTER TABLE sessions ADD COLUMN role INTEGER NOT NULL DEFAULT 0;
 )sql",
 };
 }
