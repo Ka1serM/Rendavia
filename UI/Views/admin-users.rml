@@ -1,0 +1,50 @@
+<div id="admin-users" class="view flex flex-col gap-4 p-6 w-full max-w-3xl mx-auto box-border" nav="admin">
+    <div class="flex items-center gap-4">
+        <btn size="small" variant="ghost" icon="arrow-left" data-event-click="showJobs()">Jobs</btn>
+        <h1 class="text-2xl font-semibold">Admin</h1>
+    </div>
+    <div class="tabs flex gap-4 p-0">
+        <div class="tab" data-class-on="navigation.view == 'admin-users'" data-event-click="showView('admin-users')"><span>Users</span></div>
+        <div class="tab" data-class-on="navigation.view == 'admin-nodes'" data-event-click="showView('admin-nodes')"><span>Nodes</span></div>
+        <div class="tab" data-class-on="navigation.view == 'admin-jobs'" data-event-click="showView('admin-jobs')"><span>All jobs</span></div>
+    </div>
+    <card class="flex flex-col gap-4 box-border" data-if="generatedPassword.password != ''">
+        <p>The password of <span class="font-medium">{{ generatedPassword.user }}</span>. Give it to the user now. Rendavia does not show it again.</p>
+        <div class="flex items-center gap-2">
+            <input class="input flex-1" type="text" readonly="" data-attr-value="generatedPassword.password"/>
+            <btn size="small" icon="copy" data-event-click="copyPassword()">{{ generatedPassword.copied ? 'Copied' : 'Copy' }}</btn>
+            <btn size="small" variant="ghost" data-event-click="hidePassword()">Hide</btn>
+        </div>
+    </card>
+    <div class="flex items-center gap-2">
+        <input class="input flex-1" type="text" placeholder="New user name" data-value="newUserName"/>
+        <btn variant="primary" data-attrif-disabled="addingUser.pending || newUserName == ''" data-event-click="addUser()">Add user</btn>
+    </div>
+    <div class="alert danger" data-if="addingUser.error != '' || resettingPassword.error != '' || disablingUser.error != ''"><p class="alert-title">{{ addingUser.error }}{{ resettingPassword.error }}{{ disablingUser.error }}</p></div>
+    <p class="text-muted" data-if="users.loading && !users.ready">Loading...</p>
+    <div class="alert danger" data-if="users.error != ''"><p class="alert-title">{{ users.error }}</p></div>
+    <div class="table" data-if="userRows.size > 0">
+        <div class="table-head">
+            <span class="flex-1">Name</span>
+            <span class="w-32">Status</span>
+            <span class="w-72"></span>
+        </div>
+        <div data-for="row : userRows">
+            <div class="table-row flex items-center gap-4">
+                <div class="flex-1 flex items-center gap-2">
+                    <span class="truncate font-medium">{{ row.name }}</span>
+                    <span class="badge outline" data-if="row.admin">{{ row.role }}</span>
+                </div>
+                <span class="w-32 flex items-center gap-2">
+                    <span class="badge outline" data-if="row.disabled">Disabled</span>
+                    <span class="badge success" data-if="!row.disabled">Active</span>
+                    <span class="badge warning" data-if="row.mustChange">New password</span>
+                </span>
+                <div class="w-72 flex items-center justify-end gap-2">
+                    <btn size="small" variant="ghost" data-attrif-disabled="resettingPassword.pending" data-event-click="resetUserPassword(row.name)">Reset password</btn>
+                    <btn size="small" variant="ghost" data-if="!row.admin" data-attrif-disabled="disablingUser.pending" data-event-click="setUserDisabled(row.name, !row.disabled)">{{ row.disabled ? 'Enable' : 'Disable' }}</btn>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
