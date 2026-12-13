@@ -26,13 +26,16 @@ struct JobRow {
     bool operator==(const JobRow&) const = default;
 };
 
+JobRow toRow(const JobSummary& job);
+
 class JobsView final {
 public:
     JobsView(RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window);
 
+    void open(std::int64_t id);
+
 private:
     void apply(const JobSummary& changed);
-    void open(std::int64_t id);
     void download(const Rml::String& file);
 
     RmlKit::UI::Router& router;

@@ -114,6 +114,7 @@ struct UserInfo {
 struct Hello {
     std::int32_t protocolVersion = 0;
     std::string downloadUrl;
+    std::string image;
 };
 
 inline constexpr RmlKit::Method<Hello(std::int32_t clientProtocol)> hello;

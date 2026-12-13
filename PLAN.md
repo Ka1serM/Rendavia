@@ -183,7 +183,7 @@ struct Lease {
     std::int64_t leaseSeconds = 120;
 };
 struct UserInfo { std::string name; Role role = Role::User; bool disabled = false; bool mustChange = false; };
-struct Hello { std::int32_t protocolVersion = 0; std::string downloadUrl; };
+struct Hello { std::int32_t protocolVersion = 0; std::string downloadUrl; std::string image; };
 
 }
 ```

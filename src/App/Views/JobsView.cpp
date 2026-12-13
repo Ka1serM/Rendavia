@@ -42,6 +42,8 @@ bool isActive(const JobStatus status) {
     return status == JobStatus::Inspecting || status == JobStatus::Waiting || status == JobStatus::Rendering || status == JobStatus::Packing;
 }
 
+}
+
 JobRow toRow(const JobSummary& job) {
     const StatusLook status = look(job.status);
     const std::chrono::sys_seconds created{std::chrono::seconds(job.createdAt)};
@@ -55,8 +57,6 @@ JobRow toRow(const JobSummary& job) {
         .progress = job.framesTotal > 0 ? static_cast<float>(job.framesDone) / static_cast<float>(job.framesTotal) : 0.0f,
         .active = isActive(job.status),
     };
-}
-
 }
 
 JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window)

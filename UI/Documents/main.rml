@@ -14,6 +14,8 @@
         <div class="title-right flex items-center gap-2">
             <div class="flex items-center gap-2" data-if="session.loggedIn">
                 <span class="text-muted text-sm">{{ session.user }}</span>
+                <btn size="small" variant="ghost" data-if="isAdmin" data-event-click="showView('admin-users')">Admin</btn>
+                <btn size="small" variant="ghost" data-if="desktop" data-event-click="showView('node')">Render node</btn>
                 <btn size="small" variant="ghost" data-event-click="showView('change-password')">Password</btn>
                 <btn size="small" variant="ghost" data-attrif-disabled="loggingOut.pending" data-event-click="logOut()">Log out</btn>
             </div>
