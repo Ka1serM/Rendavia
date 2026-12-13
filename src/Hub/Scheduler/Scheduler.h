@@ -1,7 +1,103 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "Hub/Database/Database.h"
+#include "RmlKit/Rpc/Server.h"
+#include "Shared/Api.h"
+
 namespace Rendavia::Hub {
 
-class Scheduler final {};
+using NodeCaller = RmlKit::Rpc::Authorized<Role::Node>;
+using AdminCaller = RmlKit::Rpc::Authorized<Role::Admin>;
+using PersonCaller = RmlKit::Rpc::Authorized<Role::User, Role::Admin>;
+template <typename T>
+using Result = RmlKit::Rpc::Result<T>;
+
+class Scheduler final {
+public:
+    static constexpr std::int64_t leaseSeconds = 120;
+    static constexpr std::int64_t challengeSeconds = 60;
+    static constexpr std::int64_t onlineSeconds = 90;
+    static constexpr std::int32_t maxAttempts = 3;
+    static constexpr std::int32_t maxChunkFrames = 25;
+
+    Scheduler(Database& database, RmlKit::Rpc::Server& server, std::function<std::int64_t()> clock);
+
+    void serve();
+    void onPacking(std::function<void(std::int64_t job)> action);
+
+    Result<std::int64_t> registerNode(const PersonCaller& caller, std::string_view name, std::string_view publicKey, std::string_view gpu,
+                                      std::int64_t vramBytes);
+    Result<std::string> nodeChallenge(std::int64_t nodeId);
+    Result<void> nodeLogIn(RmlKit::Rpc::Session& session, std::int64_t nodeId, std::string_view signature);
+
+    Result<void> reportCapabilities(const NodeCaller& caller, const std::vector<Capability>& capabilities);
+    Result<void> setPaused(const NodeCaller& caller, bool paused);
+    Result<std::vector<Offer>> offers(const NodeCaller& caller);
+    Result<void> acceptJob(const NodeCaller& caller, std::int64_t jobId);
+    Result<void> declineJob(const NodeCaller& caller, std::int64_t jobId);
+    Result<std::optional<Lease>> nextTask(const NodeCaller& caller);
+    Result<void> heartbeat(const NodeCaller& caller, std::int64_t taskId);
+    Result<void> finishTask(const NodeCaller& caller, std::int64_t taskId);
+    Result<void> failTask(const NodeCaller& caller, std::int64_t taskId, std::string_view log);
+
+    Result<std::vector<NodeInfo>> nodes(const AdminCaller& caller);
+    Result<void> setNodeState(const AdminCaller& caller, std::int64_t id, NodeState state);
+    Result<void> setNodeTrusted(const AdminCaller& caller, std::int64_t id, bool trusted);
+
+    Result<void> expireLeases();
+    Result<JobSummary> summary(std::int64_t jobId);
+    void announceJob(std::int64_t jobId);
+    void announceOffers();
+
+private:
+    struct Challenge {
+        std::string nonce;
+        std::int64_t expires = 0;
+    };
+    struct Candidate {
+        Offer offer;
+        Device device = Device::Cpu;
+        bool accepted = false;
+    };
+    struct Task {
+        std::int64_t id = 0;
+        std::int64_t job = 0;
+        std::int64_t node = 0;
+        TaskStatus status = TaskStatus::Queued;
+        std::int32_t attempts = 0;
+        JobStatus jobStatus = JobStatus::Waiting;
+    };
+
+    template <typename... Values>
+    Result<Statement> query(std::string_view sql, const Values&... values);
+    template <typename... Values>
+    Result<void> run(std::string_view sql, const Values&... values);
+
+    Result<std::int64_t> callerNode(const NodeCaller& caller);
+    Result<std::vector<Candidate>> candidates(std::int64_t node);
+    Result<std::vector<Offer>> openOffers(std::int64_t node);
+    Result<void> split(std::int64_t job, const InspectReport& report);
+    Result<std::optional<Lease>> lease(std::int64_t node, const Candidate& candidate);
+    Result<Task> leasedTask(std::int64_t node, std::int64_t taskId);
+    Result<void> release(const Task& task, std::string_view log);
+    Result<void> setJobStatus(std::int64_t job, JobStatus status);
+    Result<NodeInfo> nodeInfo(Statement& row);
+    Result<std::vector<NodeInfo>> allNodes();
+    void announceNodes();
+
+    Database& database;
+    RmlKit::Rpc::Server& server;
+    std::function<std::int64_t()> clock;
+    std::function<void(std::int64_t)> packing;
+    std::unordered_map<std::int64_t, Challenge> challenges;
+};
 
 }

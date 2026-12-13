@@ -33,7 +33,7 @@ file(GLOB_RECURSE hub_sources CONFIGURE_DEPENDS src/Hub/*.cpp)
 list(FILTER hub_sources EXCLUDE REGEX "/Hub/Main\\.cpp$")
 add_library(RendaviaHubCore STATIC ${hub_sources})
 set_code_options(RendaviaHubCore)
-target_link_libraries(RendaviaHubCore PUBLIC RmlKit::Server RendaviaPodman sqlite libzip::zip)
+target_link_libraries(RendaviaHubCore PUBLIC RmlKit::Server RendaviaPodman sqlite libzip::zip monocypher)
 
 rmlkit_add_server(RendaviaHub src/Hub/Main.cpp)
 set_code_options(RendaviaHub)
