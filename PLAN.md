@@ -225,6 +225,9 @@ Methods and events (one `inline constexpr RmlKit::Method<...>` or `RmlKit::Event
 | `offersChanged` | `std::vector<Offer>` | each node that may take them |
 | `nodesChanged` | `std::vector<NodeInfo>` | admins |
 
+Downloads use the RmlKit call `download(SDL_Window*, url, fileName, onFinished)`: on web the browser downloads the
+URL, on desktop the user picks a file and the body streams into it. The hub answers HTTP with HTTP/1.1.
+
 Blob and output bytes go through the RmlKit blob transfer (workstream R6). Blobs are keyed by the lowercase hex
 BLAKE2b-256 of the content. A node uploads an output as the blob `job/<jobId>/<relative path>`.
 
@@ -246,23 +249,35 @@ CREATE INDEX tasks_queue ON tasks (status, job);
 CREATE TABLE outputs (job INTEGER NOT NULL REFERENCES jobs(id), path TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (job, path));
 ```
 
+Migration 2:
+
+```sql
+ALTER TABLE sessions ADD COLUMN role INTEGER NOT NULL DEFAULT 0;
+```
+
 `PRAGMA user_version` holds the schema version. Migrations are an ordered list of SQL strings.
+`SqliteTokenStore` stores the role of each token (RmlKit `TokenOwner{user, role}`) and returns it. A `Role::Node`
+session belongs to the node owner, who must exist and be enabled. A `User` or `Admin` session needs the same role in
+the `users` row, at save and at find.
 
 ### 5.3 Render image contract
 
 - `podman run` arguments for a render (PodmanRunner builds them):
-  `--rm --network=none --read-only --cap-drop=all --security-opt=no-new-privileges --userns=keep-id
+  `--rm --network=none --read-only --cap-drop=all --security-opt=no-new-privileges --security-opt=label=disable --userns=keep-id
   --pids-limit=4096 --memory=<node setting> --tmpfs /tmp --device nvidia.com/gpu=all
   -v <workspace>:/job/project:rw -v <out>:/job/out:rw <image>@<digest>`
   followed by
   `blender -b --factory-startup --disable-autoexec --addons bl_ext.system.noorray_blender
   /job/project/<blendPath> -o /job/out/<blend stem>_#### -s <start> -e <end> -a -- --cycles-device <OPTIX|CUDA|HIP|CPU>`.
-- An inspection runs `<image>@<digest> blender -b --factory-startup --disable-autoexec --addons bl_ext.system.noorray_blender
-  /job/project/<blendPath> --python /opt/rendavia/inspect.py` with no `--device` and the project mounted read-only.
+- An inspection uses the same container options without `--device`, then runs `<image>@<digest> blender -b --factory-startup --disable-autoexec --addons bl_ext.system.noorray_blender
+  /job/project/<blendPath> --python /opt/rendavia/inspect.py` with the project mounted read-only.
+- `--security-opt=label=disable` lets the container open `/dev/nvidia*` and the mounts under SELinux.
   It writes one line `RENDAVIA_REPORT <json>` to stdout. The JSON has exactly the fields of `InspectReport`, with
   enums as strings (`"Cycles"`, `"NoorRay"`, ...).
-- Progress: a line that starts with `Fra:<n>` gives the current frame. A line `Saved: '<path>'` marks one written file.
-  A Cycles line that contains `Sample <a>/<b>` gives the progress inside the frame.
+- Progress: Blender 5.3 starts each line with a timestamp, for example
+  `00:02.478  render | Fra: 1 | ... Sample 16/16` and `00:02.611  render | Saved: '/job/out/x.png'`, so each marker
+  is searched inside the line, not at its start. `Fra: <n>` gives the current frame, `Saved: '<path>'` marks one
+  written file, and a Cycles `Sample <a>/<b>` gives the progress inside the frame.
 - Output: every file in `/job/out`, plus every file in the workspace that is new or whose size or mtime changed.
 
 ### 5.4 HTTP contract
@@ -309,7 +324,7 @@ RmlKit workstreams run in the RmlKit repository, each on its own branch. Three o
 | R4 | HTTP routes | `src/RmlKit/Rpc/Http*`, the HTTP part of `Server.*` | The server serves a static folder (`.br`, COOP/COEP) and a handler-checked file download with `Range`, next to the WebSocket. |
 | R5 | Roles in handlers | `src/RmlKit/Rpc/Session.h`, the guard part of `Server.*` | `session.login(user, role)`; a handler whose first parameter is `const Authorized<Role>&` runs only for that role; others get `unauthorized`. |
 | R6 | Blob transfer | `src/RmlKit/Rpc/Blob*`, client and server parts | A 5 GB file uploads and downloads in chunks, resumes after the connection drops, and stays within `maxQueuedBytes`; web reads from browser mounts. |
-| R7 | Web crypto and downloads | Monocypher for web in `external/CMakeLists.txt`, `src/RmlKit/UI/Backend/Download*` | BLAKE2b runs in the web build; `download(url)` starts a browser download on web and saves to a chosen file on desktop. |
+| R7 | Web crypto and downloads | Monocypher for web in `external/CMakeLists.txt`, `src/RmlKit/UI/Backend/Download*` | BLAKE2b runs in the web build; `download(window, url, fileName, onFinished)` starts a browser download on web and saves to a chosen file on desktop. |
 
 Rendavia workstreams:
 
