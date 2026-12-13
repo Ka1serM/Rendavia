@@ -28,6 +28,9 @@ set_code_options(RendaviaPodman)
 target_include_directories(RendaviaPodman PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/external/RmlKit/src")
 target_link_libraries(RendaviaPodman PUBLIC reproc++ glaze::glaze)
 target_link_libraries(Rendavia PRIVATE RendaviaPodman)
+add_custom_command(TARGET Rendavia POST_BUILD
+                   COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECT_SOURCE_DIR}/RenderImage/SelfTest" "$<TARGET_FILE_DIR:Rendavia>/SelfTest")
+install(DIRECTORY RenderImage/SelfTest DESTINATION .)
 
 file(GLOB_RECURSE hub_sources CONFIGURE_DEPENDS src/Hub/*.cpp)
 list(FILTER hub_sources EXCLUDE REGEX "/Hub/Main\\.cpp$")

@@ -1,0 +1,23 @@
+<div id="node-setup" class="view flex flex-col gap-4 p-6">
+    <h1 class="text-2xl">Render node setup</h1>
+    <p>Image: {{ setupImage }}</p>
+    <div data-for="check : setup.checks" class="flex flex-col gap-1">
+        <p data-if="check.passed">{{ check.name }}: ready</p>
+        <div data-if="!check.passed" class="flex flex-col gap-1">
+            <p>{{ check.name }}: {{ check.problem }}</p>
+            <p data-if="check.fix.size > 0">Run these commands, then check again:</p>
+            <pre data-for="command : check.fix">{{ command }}</pre>
+        </div>
+    </div>
+    <div class="flex gap-2">
+        <btn data-attrif-disabled="setupBusy" data-event-click="checkSetup()">Check again</btn>
+        <btn data-attrif-disabled="setupBusy" data-event-click="pullImage()">Pull image</btn>
+        <btn data-attrif-disabled="setupBusy || !setup.ready" data-event-click="runSelfTest()">Run self-test</btn>
+    </div>
+    <p data-if="setupBusy">{{ setupLine }}</p>
+    <p data-if="setupError != ''">{{ setupError }}</p>
+    <div data-if="selfTested" class="flex flex-col gap-1">
+        <p data-if="capabilities.size == 0">No engine renders on this PC.</p>
+        <p data-for="name : capabilities">{{ name }}</p>
+    </div>
+</div>
