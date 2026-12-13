@@ -48,6 +48,8 @@ struct InspectReport {
 struct Capability {
     Engine engine = Engine::Cycles;
     Device device = Device::Cpu;
+
+    bool operator==(const Capability&) const = default;
 };
 
 struct NodeInfo {
@@ -106,6 +108,7 @@ struct UserInfo {
     std::string name;
     Role role = Role::User;
     bool disabled = false;
+    bool mustChange = false;
 };
 
 struct Hello {

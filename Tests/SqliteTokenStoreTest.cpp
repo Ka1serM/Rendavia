@@ -15,6 +15,7 @@ namespace {
 constexpr std::int64_t admin = static_cast<std::int64_t>(Rendavia::Role::Admin);
 constexpr std::int64_t user = static_cast<std::int64_t>(Rendavia::Role::User);
 constexpr std::int64_t node = static_cast<std::int64_t>(Rendavia::Role::Node);
+constexpr std::int64_t passwordChange = static_cast<std::int64_t>(Rendavia::Role::PasswordChange);
 
 void addUsers(Database& database) {
     CHECK(database.open(":memory:"));
@@ -67,6 +68,23 @@ TEST_CASE("the token store refuses expired tokens, wrong roles and disabled user
     CHECK(store.find("demoted"));
     CHECK(database.execute("UPDATE users SET role = 0 WHERE name = 'ada'"));
     CHECK_FALSE(store.find("demoted"));
+}
+
+TEST_CASE("a user who must change the password gets only a password change session") {
+    Database database;
+    addUsers(database);
+    CHECK(database.execute("UPDATE users SET must_change = 1 WHERE name = 'bob'"));
+    SqliteTokenStore store(database);
+    const auto later = std::chrono::system_clock::now() + 1h;
+
+    store.save("full", {.user = "bob", .role = user}, later);
+    CHECK_FALSE(store.find("full"));
+    store.save("change", {.user = "bob", .role = passwordChange}, later);
+    CHECK(store.find("change"));
+    CHECK(database.execute("UPDATE users SET must_change = 0 WHERE name = 'bob'"));
+    CHECK_FALSE(store.find("change"));
+    store.save("changeAgain", {.user = "bob", .role = passwordChange}, later);
+    CHECK_FALSE(store.find("changeAgain"));
 }
 
 TEST_CASE("a node session keeps the node role for an enabled owner") {

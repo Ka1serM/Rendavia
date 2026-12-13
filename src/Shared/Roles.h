@@ -4,6 +4,6 @@
 
 namespace Rendavia {
 
-enum class Role : std::uint8_t { User, Admin, Node };
+enum class Role : std::uint8_t { User, Admin, Node, PasswordChange };
 
 }

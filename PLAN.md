@@ -111,7 +111,7 @@ namespace Rendavia {
 
 inline constexpr std::int32_t protocolVersion = 1;
 
-enum class Role : std::uint8_t { User, Admin, Node };
+enum class Role : std::uint8_t { User, Admin, Node, PasswordChange };
 enum class Engine : std::uint8_t { Cycles, Eevee, Workbench, NoorRay, Other };
 enum class Device : std::uint8_t { Optix, Cuda, Hip, Cpu };
 enum class JobStatus : std::uint8_t { Inspecting, NeedsFix, Waiting, Rendering, Packing, Done, Failed, Cancelled };
@@ -135,7 +135,7 @@ struct InspectReport {
     std::vector<MissingPath> missing;
 };
 
-struct Capability { Engine engine = Engine::Cycles; Device device = Device::Cpu; };
+struct Capability { Engine engine = Engine::Cycles; Device device = Device::Cpu; bool operator==(const Capability&) const = default; };
 
 struct NodeInfo {
     std::int64_t id = 0;
@@ -182,7 +182,7 @@ struct Lease {
     Device device = Device::Optix;
     std::int64_t leaseSeconds = 120;
 };
-struct UserInfo { std::string name; Role role = Role::User; bool disabled = false; };
+struct UserInfo { std::string name; Role role = Role::User; bool disabled = false; bool mustChange = false; };
 struct Hello { std::int32_t protocolVersion = 0; std::string downloadUrl; };
 
 }
