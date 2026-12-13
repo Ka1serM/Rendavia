@@ -1,0 +1,50 @@
+<div id="node" class="view flex flex-col gap-4 p-6 w-full max-w-2xl mx-auto box-border" nav="node">
+    <div class="flex items-center justify-between gap-4">
+        <h1 class="text-2xl font-semibold">Render on this PC</h1>
+        <btn variant="primary" data-attrif-disabled="registeringNode.pending" data-event-click="toggleRenderHere()">{{ renderHere ? 'Turn off' : 'Turn on' }}</btn>
+    </div>
+    <p class="text-muted">{{ nodeStatus }}</p>
+    <div class="alert danger" data-if="registeringNode.error != ''"><p class="alert-title">{{ registeringNode.error }}</p></div>
+    <div class="alert danger" data-if="nodeError != ''"><p class="alert-title">{{ nodeError }}</p></div>
+    <div class="flex gap-2" data-if="renderHere">
+        <btn data-attrif-disabled="!nodeOnline" data-event-click="toggleNodePaused()">{{ nodePaused ? 'Resume' : 'Pause' }}</btn>
+        <btn data-attrif-disabled="nodeOnline" data-event-click="signInNode()">Sign in again</btn>
+        <btn data-event-click="showView('node-setup')">Setup and self-test</btn>
+    </div>
+    <h2 class="text-xl font-semibold">Offers</h2>
+    <empty data-if="nodeOffers.size == 0" icon="folder" title="No offers" text="Jobs that this PC may render show here."/>
+    <div class="table" data-if="nodeOffers.size > 0">
+        <div data-for="offer : nodeOffers">
+            <div class="table-row flex items-center gap-4">
+                <div class="flex-1 flex flex-col">
+                    <span class="truncate font-medium">{{ offer.name }}</span>
+                    <span class="text-muted text-sm">{{ offer.owner }}, {{ offer.frames }}</span>
+                </div>
+                <btn size="small" variant="primary" data-event-click="acceptOffer(offer.jobId)">Accept</btn>
+                <btn size="small" data-event-click="declineOffer(offer.jobId)">Decline</btn>
+            </div>
+        </div>
+    </div>
+    <h2 class="text-xl font-semibold">Accept on its own</h2>
+    <p class="text-muted text-sm">Jobs from these users, between these hours. The same hour twice means all day.</p>
+    <div class="flex items-center gap-2">
+        <field label="From hour"><input class="input" type="text" data-value="autoAcceptFrom"/></field>
+        <field label="Until hour"><input class="input" type="text" data-value="autoAcceptUntil"/></field>
+    </div>
+    <div class="flex items-center gap-2">
+        <input class="input" type="text" placeholder="User name" data-value="autoAcceptDraft"/>
+        <btn size="small" data-event-click="addAutoAcceptUser()">Add</btn>
+    </div>
+    <div data-for="user : autoAcceptUsers" class="flex items-center gap-2">
+        <span class="flex-1">{{ user }}</span>
+        <btn size="small" variant="ghost" data-event-click="removeAutoAcceptUser(user)">Remove</btn>
+    </div>
+    <h2 class="text-xl font-semibold">This PC</h2>
+    <field label="Memory for a render (MB)"><input class="input" type="text" data-value="nodeMemory"/></field>
+    <field label="Cache folder"><input class="input" type="text" data-value="nodeCacheFolder"/></field>
+    <field label="Cache size (MB)"><input class="input" type="text" data-value="nodeCacheMegabytes"/></field>
+    <div class="flex items-center gap-2">
+        <span class="flex-1">Start Rendavia when I log in</span>
+        <btn size="small" data-event-click="toggleStartWithOs()">{{ startWithOs ? 'Turn off' : 'Turn on' }}</btn>
+    </div>
+</div>
