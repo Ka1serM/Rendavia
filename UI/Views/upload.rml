@@ -1,0 +1,40 @@
+<div id="upload" class="view flex flex-col gap-4 p-6 w-full max-w-2xl mx-auto box-border" nav="jobs">
+    <div class="flex items-center justify-between gap-4">
+        <h1 class="text-2xl font-semibold">New job</h1>
+        <btn size="small" variant="ghost" data-event-click="cancelUpload()">Back to jobs</btn>
+    </div>
+    <card title="Project" description="Pick the project folder. Every file in it goes to the hub, so the paths in the Blender file stay valid." class="flex flex-col gap-4 box-border">
+        <div class="flex items-center gap-2">
+            <btn icon="folder" data-attrif-disabled="scanning || uploading" data-event-click="pickFolder()">Pick a project folder</btn>
+            <btn variant="ghost" data-if="canPickBlend" data-attrif-disabled="scanning || uploading" data-event-click="pickBlend()">Pick a .blend file</btn>
+        </div>
+        <p data-if="canPickBlend && uploadFolder != ''"><span class="text-muted">Folder: </span>{{ uploadFolder }}</p>
+        <div class="flex items-center gap-2" data-if="scanning"><spinner/><span class="text-muted">{{ scanText }}</span></div>
+        <p class="text-muted" data-if="!scanning && scanText != ''">{{ scanText }}</p>
+    </card>
+    <card title="Job" class="flex flex-col gap-4 box-border" data-if="!scanning && blends.size > 0">
+        <field label="Name"><input class="input" type="text" data-value="jobName" data-attrif-disabled="uploading"/></field>
+        <field label="Blender file">
+            <select class="input" data-value="blendPath" data-attrif-disabled="uploading">
+                <option data-for="blend : blends" data-attr-value="blend">{{ blend }}</option>
+            </select>
+        </field>
+        <div class="flex flex-col gap-2">
+            <span class="font-medium">Who may render it</span>
+            <radio name="renderers" value="0" data-attrif-checked="renderers == 0" data-event-click="setRenderers(0)">Only the admin's nodes</radio>
+            <radio name="renderers" value="1" data-attrif-checked="renderers == 1" data-event-click="setRenderers(1)">Trusted nodes</radio>
+            <radio name="renderers" value="2" data-attrif-checked="renderers == 2" data-event-click="setRenderers(2)">The nodes of chosen users</radio>
+        </div>
+        <div class="flex flex-col gap-2" data-if="renderers == 2">
+            <p class="text-muted" data-if="uploadUsers.loading">Loading...</p>
+            <p class="text-muted" data-if="uploadUsers.error != ''">{{ uploadUsers.error }}</p>
+            <checkbox data-for="user : userChoices" data-attrif-checked="user.chosen" data-event-click="toggleUser(user.name)">{{ user.name }}</checkbox>
+        </div>
+        <div class="flex flex-col gap-1" data-if="uploading">
+            <progress data-attr-value="uploadProgress"/>
+            <span class="text-muted text-sm">{{ uploadText }}</span>
+        </div>
+        <btn variant="primary" icon="upload" data-attrif-disabled="uploading || jobName == '' || blendPath == ''" data-event-click="submitUpload()">Upload and create the job</btn>
+    </card>
+    <div class="alert danger" data-if="uploadError != ''"><p class="alert-title">{{ uploadError }}</p></div>
+</div>
