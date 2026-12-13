@@ -12,6 +12,7 @@
 
 #include "RmlKit/Rpc/BlobTransfer.h"
 #include "RmlKit/UI/Backend/Router.h"
+#include "RmlKit/UI/Models/Persisted.h"
 #include "RmlKit/UI/Models/Query.h"
 #include "RmlKit/UI/Models/State.h"
 #include "Shared/Api.h"
@@ -25,10 +26,7 @@ struct UserChoice {
     bool operator==(const UserChoice&) const = default;
 };
 
-struct ScanProgress {
-    std::int64_t files = 0;
-    std::int64_t bytes = 0;
-};
+enum class UploadStep : std::uint8_t { Idle, Listing, Picking, Hashing, Uploading, Creating };
 
 class UploadView final {
 public:
@@ -40,13 +38,17 @@ public:
     UploadView& operator=(const UploadView&) = delete;
 
 private:
+    template <typename Work>
+    void inBackground(Work work);
+
     void reset();
-    void pickFolder();
     void pickBlend();
-    void scan(std::filesystem::path folder, std::string blend);
-    void scanned(RmlKit::Rpc::Result<std::vector<FileEntry>> result);
+    void pickFolder();
+    void open(const std::filesystem::path& path);
+    void listed(RmlKit::Rpc::Result<std::vector<std::string>> result, const std::string& blend);
+    void choose(const std::string& blend);
+    void hashed(RmlKit::Rpc::Result<std::vector<FileEntry>> result);
     void toggleUser(const Rml::String& name);
-    void submit();
     void uploadMissing(const std::vector<std::string>& missing);
     void uploadNext();
     void uploaded(RmlKit::Rpc::Result<void> result);
@@ -59,30 +61,27 @@ private:
     RmlKit::Rpc::Client& client;
     Created created;
     std::filesystem::path root;
+    std::vector<std::string> paths;
+    std::string blendPath;
     std::vector<FileEntry> files;
     std::vector<std::size_t> queue;
     std::size_t queued = 0;
     std::int64_t queuedBytes = 0;
     std::int64_t doneBytes = 0;
     std::unique_ptr<RmlKit::Rpc::BlobUpload> upload;
-    std::shared_ptr<std::atomic<bool>> scanStop;
+    std::shared_ptr<std::atomic<bool>> workStop;
     std::shared_ptr<bool> alive = std::make_shared<bool>();
 
-    RmlKit::UI::State<bool> canPickBlend;
-    RmlKit::UI::State<Rml::String> folderName;
-    RmlKit::UI::State<bool> scanning;
-    RmlKit::UI::State<Rml::String> scanText;
+    RmlKit::UI::State<UploadStep> step;
     RmlKit::UI::State<std::vector<Rml::String>> blends;
-    RmlKit::UI::State<Rml::String> blendPath;
-    RmlKit::UI::State<Rml::String> jobName;
-    RmlKit::UI::State<Rendavia::Renderers> renderers;
+    RmlKit::UI::State<Rml::String> title;
+    RmlKit::UI::State<Rml::String> text;
+    RmlKit::UI::State<float> progress;
+    RmlKit::UI::State<Rml::String> error;
+    RmlKit::UI::Persisted<Renderers> renderers;
+    RmlKit::UI::Persisted<std::vector<std::string>> chosenUsers;
     RmlKit::UI::Query<Rendavia::userNames> users;
-    RmlKit::UI::State<std::vector<Rml::String>> chosenUsers;
     RmlKit::UI::Derived<std::vector<UserChoice>> userChoices;
-    RmlKit::UI::State<bool> uploading;
-    RmlKit::UI::State<float> uploadProgress;
-    RmlKit::UI::State<Rml::String> uploadText;
-    RmlKit::UI::State<Rml::String> uploadError;
 };
 
 }

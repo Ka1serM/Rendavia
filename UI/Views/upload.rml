@@ -3,38 +3,40 @@
         <h1 class="text-2xl font-semibold">New job</h1>
         <btn size="small" variant="ghost" data-event-click="cancelUpload()">Back to jobs</btn>
     </div>
-    <card title="Project" description="Pick the project folder. Every file in it goes to the hub, so the paths in the Blender file stay valid." class="flex flex-col gap-4 box-border">
-        <div class="flex items-center gap-2">
-            <btn icon="folder" data-attrif-disabled="scanning || uploading" data-event-click="pickFolder()">Pick a project folder</btn>
-            <btn variant="ghost" data-if="canPickBlend" data-attrif-disabled="scanning || uploading" data-event-click="pickBlend()">Pick a .blend file</btn>
+    <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-4">
+            <span class="text-sm text-muted">Who may render it</span>
+            <div class="segment small">
+                <segment-item data-class-on="renderers == 0" data-event-click="setRenderers(0)">Only Marcel/admin</segment-item>
+                <segment-item data-class-on="renderers == 1" data-event-click="setRenderers(1)">Trusted nodes</segment-item>
+                <segment-item data-class-on="renderers == 2" data-event-click="setRenderers(2)">Chosen people</segment-item>
+            </div>
         </div>
-        <p data-if="canPickBlend && uploadFolder != ''"><span class="text-muted">Folder: </span>{{ uploadFolder }}</p>
-        <div class="flex items-center gap-2" data-if="scanning"><spinner/><span class="text-muted">{{ scanText }}</span></div>
-        <p class="text-muted" data-if="!scanning && scanText != ''">{{ scanText }}</p>
-    </card>
-    <card title="Job" class="flex flex-col gap-4 box-border" data-if="!scanning && blends.size > 0">
-        <field label="Name"><input class="input" type="text" data-value="jobName" data-attrif-disabled="uploading"/></field>
-        <field label="Blender file">
-            <select class="input" data-value="blendPath" data-attrif-disabled="uploading">
-                <option data-for="blend : blends" data-attr-value="blend">{{ blend }}</option>
-            </select>
-        </field>
-        <div class="flex flex-col gap-2">
-            <span class="font-medium">Who may render it</span>
-            <radio name="renderers" value="0" data-attrif-checked="renderers == 0" data-event-click="setRenderers(0)">Only the admin's nodes</radio>
-            <radio name="renderers" value="1" data-attrif-checked="renderers == 1" data-event-click="setRenderers(1)">Trusted nodes</radio>
-            <radio name="renderers" value="2" data-attrif-checked="renderers == 2" data-event-click="setRenderers(2)">The nodes of chosen users</radio>
+        <div class="flex flex-wrap items-center justify-end gap-3" data-if="renderers == 2">
+            <span class="text-muted text-sm" data-if="uploadUsers.loading">Loading...</span>
+            <span class="text-muted text-sm" data-if="uploadUsers.error != ''">{{ uploadUsers.error }}</span>
+            <div data-for="user : userChoices"><label class="flex items-center gap-2 text-sm"><input type="checkbox" data-attrif-checked="user.chosen" data-event-change="toggleUser(user.name)"/>{{ user.name }}</label></div>
         </div>
-        <div class="flex flex-col gap-2" data-if="renderers == 2">
-            <p class="text-muted" data-if="uploadUsers.loading">Loading...</p>
-            <p class="text-muted" data-if="uploadUsers.error != ''">{{ uploadUsers.error }}</p>
-            <checkbox data-for="user : userChoices" data-attrif-checked="user.chosen" data-event-click="toggleUser(user.name)">{{ user.name }}</checkbox>
+    </div>
+    <div class="card upload-drop file-drop" data-event-filedrop="dropUpload()">
+        <empty data-if="uploadStep == 0" icon="upload" title="Drop a .blend file or project folder here">
+            <btn variant="primary" icon="upload" data-event-click="pickBlend()">Upload</btn>
+            <btn variant="ghost" size="small" icon="folder" data-event-click="pickFolder()">Choose folder</btn>
+        </empty>
+        <div class="flex items-center gap-2" data-if="uploadStep == 1"><spinner/><span class="text-muted">Looking for .blend files...</span></div>
+        <div class="flex flex-col gap-3 w-full" data-if="uploadStep == 2">
+            <p class="font-medium">Pick the .blend file to render</p>
+            <div class="upload-blends flex flex-col gap-1">
+                <div data-for="blend : blends"><btn variant="ghost" icon="file" data-event-click="chooseBlend(blend)">{{ blend }}</btn></div>
+            </div>
+            <btn size="small" variant="ghost" data-event-click="resetUpload()">Cancel</btn>
         </div>
-        <div class="flex flex-col gap-1" data-if="uploading">
-            <progress data-attr-value="uploadProgress"/>
+        <div class="flex flex-col gap-3 w-full" data-if="uploadStep >= 3">
+            <div class="flex items-center gap-2"><spinner/><span class="font-medium">{{ uploadTitle }}</span></div>
+            <progress data-if="uploadStep == 4" data-attr-value="uploadProgress"/>
             <span class="text-muted text-sm">{{ uploadText }}</span>
+            <btn size="small" variant="ghost" data-attrif-disabled="uploadStep == 5" data-event-click="resetUpload()">Cancel</btn>
         </div>
-        <btn variant="primary" icon="upload" data-attrif-disabled="uploading || jobName == '' || blendPath == ''" data-event-click="submitUpload()">Upload and create the job</btn>
-    </card>
+    </div>
     <div class="alert danger" data-if="uploadError != ''"><p class="alert-title">{{ uploadError }}</p></div>
 </div>

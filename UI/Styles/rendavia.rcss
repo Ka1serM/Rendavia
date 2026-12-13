@@ -1,0 +1,3 @@
+.upload-drop { min-height: 280dp; align-items: center; justify-content: center; border-width: 2dp; }
+.upload-drop.file-over { border-color: #8f8f8fb3; background-color: #8080801f; }
+.upload-blends { max-height: 240dp; overflow-y: auto; }
