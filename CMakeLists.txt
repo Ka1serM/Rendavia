@@ -45,3 +45,14 @@ set_code_options(RendaviaTests)
 target_link_libraries(RendaviaTests PRIVATE RendaviaHubCore doctest::doctest)
 target_compile_definitions(RendaviaTests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS)
 target_link_options(RendaviaTests PRIVATE "$<$<BOOL:${PLATFORM_LINUX}>:-static-libstdc++;-static-libgcc>")
+
+set(RENDAVIA_NOORRAY_ZIP "" CACHE FILEPATH "The NoorRay Blender extension zip (NoorRay target NoorRay.Blender.Zip)")
+cmake_path(GET RENDAVIA_NOORRAY_ZIP PARENT_PATH noorray_zip_folder)
+cmake_path(GET RENDAVIA_NOORRAY_ZIP FILENAME noorray_zip_name)
+add_custom_target(rendavia_image
+                  COMMAND "${CMAKE_COMMAND}" -E env TMPDIR=/var/tmp
+                          podman build "--build-context=noorray=${noorray_zip_folder}"
+                          "--build-arg=NOORRAY_ZIP=${noorray_zip_name}"
+                          -t ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.5 "${PROJECT_SOURCE_DIR}/RenderImage"
+                  COMMENT "Building the render image"
+                  VERBATIM)
