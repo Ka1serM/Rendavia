@@ -25,7 +25,7 @@ endif()
 file(GLOB podman_sources CONFIGURE_DEPENDS src/Shared/Podman/*.cpp)
 add_library(RendaviaPodman STATIC ${podman_sources})
 set_code_options(RendaviaPodman)
-target_include_directories(RendaviaPodman PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(RendaviaPodman PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/external/RmlKit/src")
 target_link_libraries(RendaviaPodman PUBLIC reproc++ glaze::glaze)
 target_link_libraries(Rendavia PRIVATE RendaviaPodman)
 
