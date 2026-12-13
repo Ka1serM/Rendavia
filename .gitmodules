@@ -1,0 +1,19 @@
+[submodule "external/RmlKit"]
+	path = external/RmlKit
+	url = https://github.com/Ka1serM/RmlKit.git
+	branch = noorray-support
+[submodule "external/libzip"]
+	path = external/libzip
+	url = https://github.com/nih-at/libzip.git
+[submodule "external/zlib"]
+	path = external/zlib
+	url = https://github.com/madler/zlib.git
+[submodule "external/reproc"]
+	path = external/reproc
+	url = https://github.com/DaanDeMeyer/reproc.git
+[submodule "external/glaze"]
+	path = external/glaze
+	url = https://github.com/stephenberry/glaze.git
+[submodule "external/doctest"]
+	path = external/doctest
+	url = https://github.com/doctest/doctest.git

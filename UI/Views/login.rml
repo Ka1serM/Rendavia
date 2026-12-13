@@ -1,0 +1,5 @@
+<div id="login" class="view flex flex-col items-center gap-4 p-6">
+    <h1 class="text-2xl">Log in</h1>
+    <p data-if="hub.ready">Hub protocol {{ hub.data.protocolVersion }}</p>
+    <p data-if="hub.error != ''">{{ hub.error }}</p>
+</div>

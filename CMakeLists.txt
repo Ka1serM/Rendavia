@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.29)
+include(external/RmlKit/cmake/RmlKit.cmake)
+project(Rendavia VERSION 0.1.0 LANGUAGES C CXX)
+
+function(set_code_options target)
+    target_compile_options(${target} PRIVATE -fno-exceptions -fno-rtti)
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src")
+endfunction()
+
+add_subdirectory(external)
+
+file(GLOB app_sources CONFIGURE_DEPENDS src/App/*.cpp src/App/Views/*.cpp)
+if(NOT PLATFORM_WEB)
+    file(GLOB node_sources CONFIGURE_DEPENDS src/App/Node/*.cpp)
+    list(APPEND app_sources ${node_sources})
+endif()
+add_executable(Rendavia ${app_sources})
+rmlkit_add_app(Rendavia)
+set_code_options(Rendavia)
+
+if(PLATFORM_WEB)
+    return()
+endif()
+
+file(GLOB podman_sources CONFIGURE_DEPENDS src/Shared/Podman/*.cpp)
+add_library(RendaviaPodman STATIC ${podman_sources})
+set_code_options(RendaviaPodman)
+target_include_directories(RendaviaPodman PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(RendaviaPodman PUBLIC reproc++ glaze::glaze)
+target_link_libraries(Rendavia PRIVATE RendaviaPodman)
+
+file(GLOB_RECURSE hub_sources CONFIGURE_DEPENDS src/Hub/*.cpp)
+list(FILTER hub_sources EXCLUDE REGEX "/Hub/Main\\.cpp$")
+add_library(RendaviaHubCore STATIC ${hub_sources})
+set_code_options(RendaviaHubCore)
+target_link_libraries(RendaviaHubCore PUBLIC RmlKit::Server RendaviaPodman sqlite libzip::zip)
+
+rmlkit_add_server(RendaviaHub src/Hub/Main.cpp)
+set_code_options(RendaviaHub)
+target_link_libraries(RendaviaHub PRIVATE RendaviaHubCore)
+
+file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS Tests/*.cpp)
+add_executable(RendaviaTests ${test_sources})
+set_code_options(RendaviaTests)
+target_link_libraries(RendaviaTests PRIVATE RendaviaHubCore doctest::doctest)
+target_compile_definitions(RendaviaTests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS)
+target_link_options(RendaviaTests PRIVATE "$<$<BOOL:${PLATFORM_LINUX}>:-static-libstdc++;-static-libgcc>")
