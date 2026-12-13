@@ -1,13 +1,21 @@
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
+#include <memory>
 #include <string>
+#include <string_view>
 
+#include "Hub/Database/SqliteTokenStore.h"
+#include "Hub/Inspect/Inspector.h"
+#include "Hub/Scheduler/Scheduler.h"
+#include "Hub/Users/UserService.h"
 #include "RmlKit/Rpc/Server.h"
 #include "Shared/Api.h"
 
 using namespace RmlKit::Rpc;
+using namespace Rendavia::Hub;
 
 namespace {
 
@@ -52,15 +60,71 @@ std::expected<Config, std::string> readConfig() {
     return config;
 }
 
+std::string databasePath(const std::string& data) {
+    return data + "/hub.sqlite";
 }
 
-int main() {
+int createAdmin(std::string_view name) {
+    UserService users;
+    if (auto opened = users.open(databasePath(environment("RENDAVIA_DATA", "/srv/rendavia"))); !opened) {
+        std::fprintf(stderr, "%s\n", opened.error().message.c_str());
+        return 1;
+    }
+    const auto password = users.createAdmin(name);
+    if (!password) {
+        std::fprintf(stderr, "%s\n", password.error().message.c_str());
+        return 1;
+    }
+    std::printf("%s\n", password->c_str());
+    return 0;
+}
+
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "create-admin")
+        return createAdmin(argv[2]);
+    if (argc != 1) {
+        std::fprintf(stderr, "Usage: RendaviaHub [create-admin <name>]\n");
+        return 1;
+    }
     const auto config = readConfig();
     if (!config) {
         std::fprintf(stderr, "%s\n", config.error().c_str());
         return 1;
     }
-    Server server({.port = config->port, .origins = {config->origin}});
+    Database database;
+    UserService users;
+    const std::string path = databasePath(config->data);
+    auto opened = database.open(path);
+    if (opened)
+        opened = users.open(path);
+    if (!opened) {
+        std::fprintf(stderr, "%s\n", opened.error().message.c_str());
+        return 1;
+    }
+    Server server({
+        .port = config->port,
+        .origins = {config->origin},
+        .webFolder = config->web,
+        .sessions = std::make_shared<SqliteTokenStore>(database),
+        .addressHeader = "CF-Connecting-IP",
+    });
+    users.serve(server);
+    Scheduler scheduler(database, server, [] {
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    });
+    scheduler.serve();
+    Inspector inspector(path, config->data, [&](const std::int64_t jobId) {
+        server.post([&scheduler, jobId] {
+            scheduler.announceJob(jobId);
+            scheduler.announceOffers();
+        });
+    });
+    if (auto started = inspector.start(); !started) {
+        std::fprintf(stderr, "%s\n", started.error().message.c_str());
+        return 1;
+    }
 
     server.on<Rendavia::hello>([&](std::int32_t) {
         return Rendavia::Hello{.protocolVersion = Rendavia::protocolVersion, .downloadUrl = config->clientDownloadUrl};
