@@ -1,5 +1,5 @@
 [Unit]
-Description=Rendavia server, the WebSocket and the downloads behind https://render.marcelk.dev
+Description=Rendavia server, the WebSocket and the downloads behind https://rendavia.marcelk.dev
 After=network-online.target
 Wants=network-online.target
 

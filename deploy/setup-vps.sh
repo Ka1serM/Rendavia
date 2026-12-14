@@ -18,7 +18,7 @@ install -d -m 755 /etc/rendavia /opt/rendavia /usr/local/libexec
 cat > /etc/rendavia/rendavia-server.env << ENV
 RENDAVIA_DATA=/var/lib/rendavia/data
 RENDAVIA_PORT=9081
-RENDAVIA_ORIGIN=https://render.marcelk.dev
+RENDAVIA_ORIGIN=https://rendavia.marcelk.dev
 RENDAVIA_DOWNLOAD_KEY_FILE=/var/lib/rendavia/download.key
 RENDAVIA_CLIENT_DOWNLOAD_URL=https://github.com/Ka1serM/Rendavia/releases/latest
 ENV
@@ -34,7 +34,7 @@ bash /home/marcel/srv/cloudflared/setup-deploy.sh
 install -d -m 2775 -o deploy -g srv /home/marcel/srv/web/apps/rendavia/site /home/marcel/srv/web/apps/rendavia/server
 
 conf=/home/marcel/srv/nginx.conf
-if ! grep -q "server_name render.marcelk.dev;" "$conf"; then
+if ! grep -q "server_name rendavia.marcelk.dev;" "$conf"; then
     cp -p "$conf" "$conf.bak-rendavia-$(date +%Y%m%d-%H%M%S)"
     printf '\n' >> "$conf"
     cat nginx.conf >> "$conf"
@@ -43,9 +43,9 @@ nginx -t
 systemctl reload nginx
 
 tunnel=/etc/cloudflared/config.yml
-if ! grep -q "hostname: render.marcelk.dev" "$tunnel"; then
+if ! grep -q "hostname: rendavia.marcelk.dev" "$tunnel"; then
     cp -p "$tunnel" "$tunnel.bak-rendavia-$(date +%Y%m%d-%H%M%S)"
-    sed -i 's#^  - service: http_status:404#  - hostname: render.marcelk.dev\n    service: http://localhost:80\n&#' "$tunnel"
+    sed -i 's#^  - service: http_status:404#  - hostname: rendavia.marcelk.dev\n    service: http://localhost:80\n&#' "$tunnel"
     systemctl restart cloudflared
 fi
 echo "Setup done."
