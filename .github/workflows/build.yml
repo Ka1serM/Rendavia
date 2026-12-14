@@ -20,6 +20,7 @@ env:
   #! The release of the NoorRay Blender extension that the render image installs.
   NOORRAY_RELEASE: noorray-0.1.6
   NOORRAY_ZIP: noorray_blender-0.1.6.zip
+  NOORRAY_SHA256: 76cca0918098037606a392fdf49b0027e70a6723dd95aa533c39dbcfc7999614
   #! download.blender.org refuses the GitHub runners, so a release of this repository keeps the official Blender build.
   BLENDER_RELEASE: blender-5.3.1
   BLENDER_TAR: blender-5.3.1-linux-x64.tar.xz
@@ -81,7 +82,7 @@ jobs:
             gh release download "$NOORRAY_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$NOORRAY_ZIP" --dir "$RUNNER_TEMP/downloads"
             gh release download "$BLENDER_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$BLENDER_TAR" --dir "$RUNNER_TEMP/downloads"
             curl -fsSL -o "$RUNNER_TEMP/downloads/libnvidia-ngx-dlssd.so.310.9.16" https://github.com/NVIDIA/DLSS/raw/v310.9.16/lib/Linux_x86_64/rel/libnvidia-ngx-dlssd.so.310.9.16
-            docker build --build-context "downloads=$RUNNER_TEMP/downloads" --build-arg "NOORRAY_ZIP=$NOORRAY_ZIP" -t "$IMAGE" -f RenderImage/Containerfile RenderImage
+            docker build --build-context "downloads=$RUNNER_TEMP/downloads" --build-arg "NOORRAY_ZIP=$NOORRAY_ZIP" --build-arg "NOORRAY_SHA256=$NOORRAY_SHA256" -t "$IMAGE" -f RenderImage/Containerfile RenderImage
             docker push "$IMAGE"
           fi
           digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{.Manifest.Digest}}')

@@ -34,7 +34,8 @@ struct RenderOutcome {
     std::string log;
 };
 
-std::optional<OutputFile> savedOutput(std::string_view containerPath, const std::filesystem::path& project, const std::filesystem::path& output);
+std::optional<OutputFile> savedOutput(std::string_view containerPath, const std::filesystem::path& project, const std::filesystem::path& output,
+                                      const std::filesystem::path& staging);
 
 class RenderTask final {
 public:

@@ -28,6 +28,8 @@ constexpr std::size_t uploadWindow = 4;
 constexpr std::string_view outputPrefix = "/job/out/";
 constexpr std::string_view projectPrefix = "/job/project/";
 constexpr auto retryDelay = std::chrono::seconds(2);
+//! Blender prints a line for each few samples, so a render that prints nothing for this long hangs and gives the node back.
+constexpr auto silenceLimit = std::chrono::minutes(30);
 
 //! After the hub restarts, calls fail until the node has logged in again, but the lease of the node stays in the database.
 bool waitsForHub(const Error& error) {
@@ -75,9 +77,12 @@ struct RenderTask::Run {
     Workspace workspace;
     std::atomic<std::int32_t> frame = 0;
     std::atomic<float> fraction = 0.0f;
+    std::atomic<std::chrono::steady_clock::rep> heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
 };
 
-std::optional<OutputFile> savedOutput(std::string_view containerPath, const std::filesystem::path& project, const std::filesystem::path& output) {
+//! Blender reports a frame while the container still runs, so the node uploads a contained copy and never a path that the job can point elsewhere.
+std::optional<OutputFile> savedOutput(std::string_view containerPath, const std::filesystem::path& project, const std::filesystem::path& output,
+                                      const std::filesystem::path& staging) {
     const bool inOutput = containerPath.starts_with(outputPrefix);
     if (!inOutput && !containerPath.starts_with(projectPrefix))
         return std::nullopt;
@@ -85,11 +90,10 @@ std::optional<OutputFile> savedOutput(std::string_view containerPath, const std:
     const std::filesystem::path relativePath = RmlKit::Core::pathFromUtf8(relative.c_str());
     if (!isSafeRelative(relativePath))
         return std::nullopt;
-    std::filesystem::path file = (inOutput ? output : project) / relativePath;
-    std::error_code error;
-    if (std::filesystem::symlink_status(file, error).type() != std::filesystem::file_type::regular)
+    std::filesystem::path copy = staging / relativePath;
+    if (!copyContained(inOutput ? output : project, relativePath, copy))
         return std::nullopt;
-    return OutputFile{std::move(file), RmlKit::Core::utf8(relativePath.generic_u8string())};
+    return OutputFile{std::move(copy), RmlKit::Core::utf8(relativePath.generic_u8string())};
 }
 
 RenderTask::RenderTask(RmlKit::Rpc::Client& client, BlobCache& cache, Lease lease, RenderTaskOptions options, Ended ended)
@@ -112,6 +116,8 @@ void RenderTask::start() {
 }
 
 void RenderTask::tick(std::chrono::steady_clock::time_point now) {
+    if (rendering && !problem && now - std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(run->heardAt.load())) > silenceLimit)
+        abort(Error{"render-silent", "Blender printed nothing for 30 minutes."});
     if (now >= retryAt) {
         pumpUploads();
         finishIfDone();
@@ -146,8 +152,14 @@ void RenderTask::filled(Result<void> result) {
 }
 
 void RenderTask::render() {
+    if (!Shared::isRenderImage(lease.imageDigest)) {
+        problem = Error{"render-image", "The hub named an image that is not the render image of Rendavia."};
+        finishIfDone();
+        return;
+    }
     rendering = true;
     run->frame = lease.frameStart;
+    run->heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
     std::vector<std::string> arguments = Shared::renderArguments(run->runner.name(), {.image = lease.imageDigest,
                                                                                       .workspace = run->workspace.getProject(),
                                                                                       .output = run->workspace.getOutput(),
@@ -166,6 +178,7 @@ void RenderTask::render() {
                 outcome.status = std::unexpected(std::move(prepared.error()));
             } else {
                 outcome.status = run->runner.run(arguments, [&](Shared::OutputStream, std::string_view line) {
+                    run->heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
                     appendTail(outcome.log, line);
                     const ProgressLine progress = parseProgressLine(line);
                     if (progress.frame && *progress.frame != run->frame.exchange(*progress.frame))
@@ -174,7 +187,8 @@ void RenderTask::render() {
                         run->fraction = *progress.sampleFraction;
                     if (!progress.saved)
                         return;
-                    std::optional<OutputFile> output = savedOutput(*progress.saved, run->workspace.getProject(), run->workspace.getOutput());
+                    std::optional<OutputFile> output = savedOutput(*progress.saved, run->workspace.getProject(), run->workspace.getOutput(),
+                                                                           run->workspace.getOutput().parent_path() / "staged");
                     if (!output)
                         return;
                     Dispatcher::postUi([weak, output = std::move(*output)]() mutable {

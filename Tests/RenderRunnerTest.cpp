@@ -7,6 +7,10 @@
 
 #include <doctest/doctest.h>
 
+#if defined(__linux__)
+#include <sys/stat.h>
+#endif
+
 #include "App/Node/BlobCache.h"
 #include "App/Node/Progress.h"
 #include "App/Node/Workspace.h"
@@ -97,4 +101,27 @@ TEST_CASE("workspace refuses paths outside the project") {
     CHECK(!workspace.fill(files, temporary.path / "cache"));
     CHECK(!isSafeRelative("/etc/passwd"));
     CHECK(isSafeRelative("a/b.png"));
+}
+
+TEST_CASE("a contained copy takes a regular file and refuses links and other files") {
+    TemporaryFolder folder;
+    const std::filesystem::path root = folder.path / "out";
+    const std::filesystem::path secret = folder.path / "home" / "key";
+    writeFile(root / "frame.png", "frame");
+    writeFile(secret, "secret");
+    std::filesystem::create_directory_symlink(folder.path / "home", root / "home");
+    std::filesystem::create_symlink(secret, root / "key");
+    CHECK(copyContained(root, "frame.png", folder.path / "staged" / "frame.png"));
+    std::ifstream copied(folder.path / "staged" / "frame.png");
+    std::string text;
+    copied >> text;
+    CHECK(text == "frame");
+    CHECK_FALSE(copyContained(root, "home/key", folder.path / "staged" / "a"));
+    CHECK_FALSE(copyContained(root, "key", folder.path / "staged" / "b"));
+    CHECK_FALSE(copyContained(root, "../home/key", folder.path / "staged" / "c"));
+#if defined(__linux__)
+    CHECK(::mkfifo((root / "pipe").c_str(), 0600) == 0);
+    CHECK_FALSE(copyContained(root, "pipe", folder.path / "staged" / "d"));
+#endif
+    CHECK_FALSE(std::filesystem::exists(folder.path / "staged" / "a"));
 }

@@ -87,6 +87,11 @@ void InspectTask::filled(Result<void> result) {
 }
 
 void InspectTask::inspect() {
+    if (!Shared::isRenderImage(inspection.imageDigest)) {
+        problem = Error{"render-image", "The hub named an image that is not the render image of Rendavia."};
+        finishIfDone();
+        return;
+    }
     running = true;
     std::vector<std::string> arguments = Shared::inspectArguments(
         run->runner.name(),

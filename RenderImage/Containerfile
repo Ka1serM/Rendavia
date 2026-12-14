@@ -1,7 +1,9 @@
-FROM docker.io/library/debian:13-slim AS blender
+#! The base image is pinned by digest, so a changed tag cannot change what the nodes run.
+FROM docker.io/library/debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS blender
 ARG BLENDER_VERSION=5.3.1
 ARG BLENDER_SHA256=32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe
 ARG NOORRAY_ZIP
+ARG NOORRAY_SHA256
 ARG DLSS_LIBRARY=libnvidia-ngx-dlssd.so.310.9.16
 ARG DLSS_SHA256=a5d59de18841f15779039dda567a15dd723ba737915f489271fdb5f109fbfb96
 RUN apt-get update && apt-get install -y --no-install-recommends unzip xz-utils \
@@ -12,13 +14,14 @@ RUN echo "${BLENDER_SHA256}  /blender.tar.xz" | sha256sum -c - \
     && tar -xJf /blender.tar.xz -C /opt/blender --strip-components=1 \
     && rm /blender.tar.xz
 COPY --from=downloads ${NOORRAY_ZIP} /noorray_blender.zip
-RUN unzip -q /noorray_blender.zip -x noorray.pyd -d "/opt/blender/${BLENDER_VERSION%.*}/extensions/system/noorray_blender" \
+RUN echo "${NOORRAY_SHA256}  /noorray_blender.zip" | sha256sum -c - \
+    && unzip -q /noorray_blender.zip -x noorray.pyd -d "/opt/blender/${BLENDER_VERSION%.*}/extensions/system/noorray_blender" \
     && rm /noorray_blender.zip
 #! The NoorRay denoiser needs the DLSS Ray Reconstruction library of NVIDIA, and a render has no network to download it.
 COPY --from=downloads ${DLSS_LIBRARY} /opt/dlss/${DLSS_LIBRARY}
 RUN echo "${DLSS_SHA256}  /opt/dlss/${DLSS_LIBRARY}" | sha256sum -c -
 
-FROM docker.io/library/debian:13-slim
+FROM docker.io/library/debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 LABEL org.opencontainers.image.source=https://github.com/Ka1serM/Rendavia
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libdbus-1-3 libegl1 libgl1 libice6 libsm6 libvulkan1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \

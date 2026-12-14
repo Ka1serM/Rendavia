@@ -92,10 +92,7 @@ std::vector<std::string> enableGpu() {
         return {"podman machine ssh \"sudo curl -fsSL -o /etc/yum.repos.d/nvidia-container-toolkit.repo "
                 "https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo\"",
                 "podman machine ssh \"sudo dnf install -y nvidia-container-toolkit\"", "podman machine ssh \"" + std::string(cdiGenerate) + "\""};
-    std::vector<std::string> fix{std::string(cdiGenerate)};
-    if (deviceAccessBlocked())
-        fix.emplace_back("sudo setsebool -P container_use_devices on");
-    return fix;
+    return {std::string(cdiGenerate)};
 }
 
 SetupCheck checkGpu() {
@@ -105,10 +102,15 @@ SetupCheck checkGpu() {
     if (!info->gpu)
         return failed("GPU", "Podman has no CDI device nvidia.com/gpu=all. Install the NVIDIA driver and nvidia-container-toolkit, then make the CDI file.",
                       enableGpu());
+    //! The render container keeps its SELinux label, so SELinux must let containers use the GPU device.
+    if (deviceAccessBlocked())
+        return failed("GPU", "SELinux does not let containers use the GPU.", {"sudo setsebool -P container_use_devices on"});
     return passed("GPU");
 }
 
 SetupCheck checkImage(std::string_view image) {
+    if (!Shared::isRenderImage(image))
+        return failed("Render image", "The hub named an image that is not the render image of Rendavia.", {});
     const auto exists = capture({"image", "exists", std::string(image)});
     if (!exists)
         return failed("Render image", exists.error().message, {"podman pull " + std::string(image)});
@@ -137,6 +139,8 @@ SetupReport checkSetup(std::string_view image) {
 }
 
 std::expected<void, Error> pullImage(std::string_view image, const Shared::LineHandler& lines) {
+    if (!Shared::isRenderImage(image))
+        return fail("render-image", "The hub named an image that is not the render image of Rendavia.");
     const std::vector<std::string> arguments{"pull", std::string(image)};
     const auto status = Shared::runPodman(arguments, lines);
     if (!status)

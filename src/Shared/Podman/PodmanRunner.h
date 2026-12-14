@@ -43,6 +43,10 @@ struct PodmanInfo {
     bool gpu = false;
 };
 
+//! A node runs only the render image of Rendavia, named by its digest, whatever the hub sends.
+constexpr std::string_view renderImage = "ghcr.io/ka1serm/rendavia-render@sha256:";
+bool isRenderImage(std::string_view image);
+
 std::vector<std::string> renderArguments(std::string_view containerName, const RenderOptions& options);
 std::vector<std::string> inspectArguments(std::string_view containerName, const InspectOptions& options);
 

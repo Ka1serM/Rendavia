@@ -10,6 +10,9 @@
 #include <cstring>
 
 #include <fcntl.h>
+#include <linux/openat2.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #endif
 
@@ -100,6 +103,56 @@ Result<void> copyFile(const std::filesystem::path& source, const std::filesystem
     std::error_code error;
     if (std::filesystem::copy_file(source, target, error); error)
         return fileFailure("workspace-copy", target, error);
+    return {};
+}
+#endif
+
+#if defined(__linux__)
+Result<void> copyContained(const std::filesystem::path& root, const std::filesystem::path& relative, const std::filesystem::path& target) {
+    const FileDescriptor folder(::open(root.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+    if (folder.get() < 0)
+        return systemFailure("output-open", root);
+    //! O_NONBLOCK keeps a FIFO from blocking the open; fstat then turns it away.
+    open_how how{};
+    how.flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+    how.resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV;
+    const FileDescriptor input(static_cast<int>(::syscall(SYS_openat2, folder.get(), relative.c_str(), &how, sizeof(how))));
+    if (input.get() < 0)
+        return systemFailure("output-open", root / relative);
+    struct stat status {};
+    if (::fstat(input.get(), &status) != 0 || !S_ISREG(status.st_mode))
+        return fail("output-file", std::format("{} is not a regular file.", utf8(root / relative)));
+    std::error_code error;
+    if (std::filesystem::create_directories(target.parent_path(), error); error)
+        return fileFailure("output-folder", target.parent_path(), error);
+    const FileDescriptor output(::open(target.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600));
+    if (output.get() < 0)
+        return systemFailure("output-create", target);
+    for (;;) {
+        const ssize_t copied = ::copy_file_range(input.get(), nullptr, output.get(), nullptr, 1 << 30, 0);
+        if (copied < 0)
+            return systemFailure("output-copy", target);
+        if (copied == 0)
+            return {};
+    }
+}
+#else
+Result<void> copyContained(const std::filesystem::path& root, const std::filesystem::path& relative, const std::filesystem::path& target) {
+    std::error_code error;
+    std::filesystem::path path = root;
+    for (const std::filesystem::path& part : relative) {
+        path /= part;
+        const std::filesystem::file_status status = std::filesystem::symlink_status(path, error);
+        if (error)
+            return fileFailure("output-open", path, error);
+        const bool last = path == root / relative;
+        if (std::filesystem::is_symlink(status) || (last ? !std::filesystem::is_regular_file(status) : !std::filesystem::is_directory(status)))
+            return fail("output-file", std::format("{} is not a regular file in the output.", utf8(path)));
+    }
+    if (std::filesystem::create_directories(target.parent_path(), error); error)
+        return fileFailure("output-folder", target.parent_path(), error);
+    if (std::filesystem::copy_file(path, target, std::filesystem::copy_options::overwrite_existing, error); error)
+        return fileFailure("output-copy", target, error);
     return {};
 }
 #endif

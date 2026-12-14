@@ -84,6 +84,11 @@ public:
                 linkError = opened.error().message;
         });
         on("openDownloadPage", [this] {
+            //! The link comes from the hub, so only a web page may open, never a file or another app.
+            if (!hub().data.downloadUrl.starts_with("https://")) {
+                linkError = "The hub sent a download link that is not a web page.";
+                return;
+            }
             if (auto opened = openLink(hub().data.downloadUrl); !opened)
                 linkError = opened.error().message;
         });

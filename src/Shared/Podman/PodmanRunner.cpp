@@ -94,21 +94,25 @@ std::string blendStem(std::string_view blendPath) {
     return std::string(name.substr(0, name.rfind(".blend")));
 }
 
+//! The container keeps its SELinux label, gets no swap, no pull, no core files and a /tmp that runs no programs.
 std::vector<std::string> containerArguments(std::string_view containerName, std::uint32_t memoryMegabytes) {
+    const std::string memory = std::to_string(memoryMegabytes) + "m";
     return {"run",
             "--name",
             std::string(containerName),
             "--rm",
+            "--pull=never",
             "--network=none",
             "--read-only",
             "--cap-drop=all",
             "--security-opt=no-new-privileges",
-            "--security-opt=label=disable",
             "--userns=keep-id",
             "--pids-limit=4096",
-            "--memory=" + std::to_string(memoryMegabytes) + "m",
+            "--ulimit=core=0",
+            "--memory=" + memory,
+            "--memory-swap=" + memory,
             "--tmpfs",
-            "/tmp"};
+            "/tmp:rw,nosuid,nodev,noexec"};
 }
 
 //! paths.py finds the files that the scene names with another letter case or an absolute path of the friend's PC; an older image has no paths.py.
@@ -130,10 +134,19 @@ void append(std::vector<std::string>& target, std::vector<std::string> source) {
 
 }
 
+bool isRenderImage(std::string_view image) {
+    if (!image.starts_with(renderImage))
+        return false;
+    const std::string_view digest = image.substr(renderImage.size());
+    return digest.size() == 64 && std::ranges::all_of(digest, [](char letter) {
+               return (letter >= '0' && letter <= '9') || (letter >= 'a' && letter <= 'f');
+           });
+}
+
 std::vector<std::string> renderArguments(std::string_view containerName, const RenderOptions& options) {
     std::vector<std::string> arguments = containerArguments(containerName, options.memoryMegabytes);
-    append(arguments, {"--device", std::string(gpuDevice), "-v", RmlKit::Core::utf8(options.workspace) + ":/job/project:rw", "-v",
-                       RmlKit::Core::utf8(options.output) + ":/job/out:rw", options.image});
+    append(arguments, {"--device", std::string(gpuDevice), "-v", RmlKit::Core::utf8(options.workspace) + ":/job/project:rw,Z", "-v",
+                       RmlKit::Core::utf8(options.output) + ":/job/out:rw,Z", options.image});
     append(arguments, blenderArguments(options.blendPath));
     append(arguments, {"-o", "/job/out/" + blendStem(options.blendPath) + "_####", "-s", std::to_string(options.startFrame), "-e",
                        std::to_string(options.endFrame), "-a", "--", "--cycles-device", std::string(cyclesDevice(options.device))});
@@ -142,7 +155,7 @@ std::vector<std::string> renderArguments(std::string_view containerName, const R
 
 std::vector<std::string> inspectArguments(std::string_view containerName, const InspectOptions& options) {
     std::vector<std::string> arguments = containerArguments(containerName, options.memoryMegabytes);
-    append(arguments, {"-v", RmlKit::Core::utf8(options.workspace) + ":/job/project:ro", options.image});
+    append(arguments, {"-v", RmlKit::Core::utf8(options.workspace) + ":/job/project:ro,Z", options.image});
     append(arguments, blenderArguments(options.blendPath));
     append(arguments, {"--python", "/opt/rendavia/inspect.py"});
     return arguments;
