@@ -1,6 +1,7 @@
 #include "App/Views/AdminView.h"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <ranges>
 
@@ -11,10 +12,25 @@ namespace Rendavia::App {
 
 namespace {
 
+Rml::String userDetail(const UserInfo& user) {
+    if (user.role == Role::Admin)
+        return "Admin";
+    if (user.disabled)
+        return "Disabled";
+    if (user.mustChange)
+        return "Has not chosen a password yet";
+    return "Active";
+}
+
 UserRow toUserRow(const UserInfo& user) {
     const bool admin = user.role == Role::Admin;
+    Rml::String initials = user.name.substr(0, 2);
+    for (char& letter : initials)
+        letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
     return {
         .name = user.name,
+        .initials = std::move(initials),
+        .detail = userDetail(user),
         .role = admin ? "Admin" : "User",
         .admin = admin,
         .disabled = user.disabled,
@@ -68,7 +84,8 @@ AdminView::AdminView(const RmlKit::UI::Scope scope)
                                           return users().data | std::views::transform(toUserRow) | std::ranges::to<std::vector>();
                                       }),
       newUserName(scope, "newUserName"), generatedPassword(scope, "generatedPassword"), addingUser(scope, "addingUser"),
-      resettingPassword(scope, "resettingPassword"), disablingUser(scope, "disablingUser"), nodes(scope, "nodes"),
+      resettingPassword(scope, "resettingPassword"), disablingUser(scope, "disablingUser"), userToDelete(scope, "userToDelete"),
+      deletingUser(scope, "deletingUser"), nodes(scope, "nodes"),
       nodeRows(scope, "nodeRows",
                [this] {
                    return nodes().data | std::views::transform(toNodeRow) | std::ranges::to<std::vector>();
@@ -80,6 +97,7 @@ AdminView::AdminView(const RmlKit::UI::Scope scope)
     nodes.follow<nodesChanged>();
     scope.getClient().onSession([this] {
         generatedPassword = GeneratedPassword{};
+        userToDelete = "";
     });
     scope.getClient().on<jobChanged>([this](const JobSummary& changed) {
         applyJob(changed);
@@ -102,6 +120,13 @@ AdminView::AdminView(const RmlKit::UI::Scope scope)
     model.on("setUserDisabled", [this](const Rml::String& name, const bool disabled) {
         disablingUser.run(name, disabled, [this] {
             users.refetch();
+        });
+    });
+    model.on("deleteUser", [this](const Rml::String& name) {
+        userToDelete = "";
+        deletingUser.run(name, [this] {
+            users.refetch();
+            allJobs.refetch();
         });
     });
     model.on("copyPassword", [this] {

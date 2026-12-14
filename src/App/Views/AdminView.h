@@ -14,6 +14,8 @@ namespace Rendavia::App {
 
 struct UserRow {
     Rml::String name;
+    Rml::String initials;
+    Rml::String detail;
     Rml::String role;
     bool admin = false;
     bool disabled = false;
@@ -68,6 +70,8 @@ private:
     RmlKit::UI::Action<Rendavia::addUser> addingUser;
     RmlKit::UI::Action<Rendavia::resetPassword> resettingPassword;
     RmlKit::UI::Action<Rendavia::setDisabled> disablingUser;
+    RmlKit::UI::State<Rml::String> userToDelete;
+    RmlKit::UI::Action<Rendavia::deleteUser> deletingUser;
     RmlKit::UI::Query<Rendavia::nodes> nodes;
     RmlKit::UI::Derived<std::vector<NodeRow>> nodeRows;
     RmlKit::UI::Action<Rendavia::setNodeState> settingNodeState;

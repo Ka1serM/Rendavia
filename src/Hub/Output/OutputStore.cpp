@@ -301,6 +301,19 @@ void OutputStore::pack(const std::int64_t jobId) {
     queued.notify_one();
 }
 
+Result<void> OutputStore::removeJob(const std::int64_t jobId) {
+    const std::string job = std::to_string(jobId);
+    const std::filesystem::path zips = dataFolder / "zips";
+    for (const std::filesystem::path& path :
+         {dataFolder / "outputs" / job, dataFolder / "output-parts" / job, zips / (job + ".zip"), zips / (job + ".zip.part")}) {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+        if (error)
+            return fail("io", "The files of job " + job + " cannot be removed: " + error.message());
+    }
+    return {};
+}
+
 void OutputStore::work(const std::stop_token& stop) {
     while (true) {
         std::int64_t jobId = 0;

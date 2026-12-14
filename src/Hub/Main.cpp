@@ -3,7 +3,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
+#include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -113,7 +115,6 @@ int main(int argc, char** argv) {
         .sessions = std::make_shared<SqliteTokenStore>(database),
         .addressHeader = "CF-Connecting-IP",
     });
-    users.serve(server);
     Scheduler scheduler(database, server, [] {
         return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     });
@@ -148,6 +149,15 @@ int main(int argc, char** argv) {
         return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     });
     jobs.serve(server);
+    users.serve(server, [&](const std::span<const std::int64_t> deletedJobs) {
+        for (const std::int64_t job : deletedJobs)
+            if (auto removed = outputs.removeJob(job); !removed)
+                std::fprintf(stderr, "Outputs: %s\n", removed.error().message.c_str());
+        if (auto removed = blobs.removeUnused(std::filesystem::file_time_type::clock::now() - BlobStore::unusedAge); !removed)
+            std::fprintf(stderr, "Blobs: %s\n", removed.error().message.c_str());
+        scheduler.announceNodes();
+        scheduler.announceOffers();
+    });
 
     server.on<Rendavia::hello>([&](std::int32_t) {
         return Rendavia::Hello{.protocolVersion = Rendavia::protocolVersion, .downloadUrl = config->clientDownloadUrl, .image = config->image};

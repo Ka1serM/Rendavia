@@ -56,6 +56,7 @@ public:
     Result<JobSummary> summary(std::int64_t jobId);
     void announceJob(std::int64_t jobId);
     void announceOffers();
+    void announceNodes();
 
 private:
     struct Challenge {
@@ -91,7 +92,6 @@ private:
     Result<void> setJobStatus(std::int64_t job, JobStatus status);
     Result<NodeInfo> nodeInfo(Statement& row);
     Result<std::vector<NodeInfo>> allNodes();
-    void announceNodes();
 
     Database& database;
     RmlKit::Rpc::Server& server;

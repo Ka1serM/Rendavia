@@ -81,13 +81,18 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
         open(id);
     });
     model.on("showJobs", [this] {
-        this->router.show("jobs");
+        this->router.show("home");
     });
     model.on("cancelJob", [this] {
         cancelling.run(selected());
     });
     model.on("downloadOutput", [this](const Rml::String& file) {
-        download(file);
+        save(selected(), file, file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1));
+    });
+    model.on("downloadZip", [this](const std::int64_t id) {
+        const auto found = std::ranges::find(jobs().data, id, &JobSummary::id);
+        if (found != jobs().data.end())
+            save(id, "", std::format("{}.zip", found->name));
     });
 }
 
@@ -116,10 +121,13 @@ void JobsView::open(const std::int64_t id) {
     router.show("job");
 }
 
-void JobsView::download(const Rml::String& file) {
+void JobsView::refresh() {
+    jobs.refetch();
+}
+
+void JobsView::save(const std::int64_t id, const Rml::String& file, const Rml::String& fileName) {
     downloadError = "";
-    const Rml::String fileName = file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1);
-    linking.run(selected(), file, [this, fileName](const std::string& url) {
+    linking.run(id, file, [this, fileName](const std::string& url) {
         RmlKit::UI::download(window, url, fileName, [this](std::expected<std::filesystem::path, RmlKit::Core::Error> saved) {
             if (!saved)
                 downloadError = saved.error().message;

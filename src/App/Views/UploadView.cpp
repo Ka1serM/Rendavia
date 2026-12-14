@@ -128,16 +128,9 @@ Result<std::vector<FileEntry>> hashFiles(const std::filesystem::path& root, cons
 
 }
 
-UploadView::UploadView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window, Created created)
-    : router(router), window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), blends(scope, "blends"),
-      title(scope, "uploadTitle"), text(scope, "uploadText"), progress(scope, "uploadProgress"), error(scope, "uploadError"),
-      renderers(scope, "renderers", "upload-renderers", Renderers::AdminOnly), chosenUsers(scope, "chosenUsers", "upload-chosen-users"),
-      users(scope, "uploadUsers"), userChoices(scope, "userChoices", [this] {
-          return users().data | std::views::transform([this](const std::string& name) {
-                     return UserChoice{name, std::ranges::contains(chosenUsers(), name)};
-                 })
-                 | std::ranges::to<std::vector>();
-      }) {
+UploadView::UploadView(const RmlKit::UI::Scope scope, SDL_Window* window, Created created)
+    : window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), blends(scope, "blends"),
+      title(scope, "uploadTitle"), text(scope, "uploadText"), progress(scope, "uploadProgress"), error(scope, "uploadError") {
     RmlKit::UI::Model& model = scope.getModel();
     model.on("pickBlend", [this] {
         pickBlend();
@@ -152,20 +145,8 @@ UploadView::UploadView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router
         if (step() == UploadStep::Picking)
             choose(blend);
     });
-    model.on("setRenderers", [this](const int choice) {
-        renderers = static_cast<Renderers>(choice);
-        if (renderers() == Renderers::Chosen)
-            users.refetch();
-    });
-    model.on("toggleUser", [this](const Rml::String& name) {
-        toggleUser(name);
-    });
     model.on("resetUpload", [this] {
         reset();
-    });
-    model.on("cancelUpload", [this] {
-        reset();
-        this->router.show("jobs");
     });
 }
 
@@ -236,10 +217,6 @@ void UploadView::pickFolder() {
 void UploadView::open(const std::filesystem::path& path) {
     if (step() != UploadStep::Idle && step() != UploadStep::Picking)
         return;
-    if (renderers() == Renderers::Chosen && chosenUsers().empty()) {
-        failed("Choose at least one person whose nodes may render the job.");
-        return;
-    }
     std::error_code statusError;
     const bool folder = std::filesystem::is_directory(path, statusError);
     if (!folder && path.extension() != ".blend") {
@@ -312,7 +289,7 @@ void UploadView::hashed(Result<std::vector<FileEntry>> result) {
     files = std::move(*result);
     step = UploadStep::Uploading;
     title = "Uploading";
-    text = "Asking the hub which files it needs...";
+    text = "Asking the hub which files it needs";
     progress = 0.0f;
     std::vector<std::string> hashes = files | std::views::transform(&FileEntry::hash) | std::ranges::to<std::vector>();
     std::ranges::sort(hashes);
@@ -325,15 +302,6 @@ void UploadView::hashed(Result<std::vector<FileEntry>> result) {
             return;
         }
         uploadMissing(*missing);
-    });
-}
-
-void UploadView::toggleUser(const Rml::String& name) {
-    chosenUsers.update([&](std::vector<std::string>& chosen) {
-        if (const auto found = std::ranges::find(chosen, name); found != chosen.end())
-            chosen.erase(found);
-        else
-            chosen.push_back(name);
     });
 }
 
@@ -403,8 +371,7 @@ void UploadView::create() {
     title = "Creating job";
     text = "";
     const std::string name = RmlKit::Core::utf8(RmlKit::Core::pathFromUtf8(blendPath.c_str()).stem());
-    std::vector<std::string> chosen = renderers() == Renderers::Chosen ? chosenUsers() : std::vector<std::string>{};
-    client.call<createJob>({name, files, blendPath, renderers(), std::move(chosen)}, [this, token = std::weak_ptr(alive)](Result<std::int64_t> job) {
+    client.call<createJob>({name, files, blendPath, Renderers::Trusted, {}}, [this, token = std::weak_ptr(alive)](Result<std::int64_t> job) {
         if (token.expired())
             return;
         if (!job) {

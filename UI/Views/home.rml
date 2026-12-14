@@ -1,0 +1,101 @@
+<div id="home" class="view page-scroll" nav="home">
+    <div class="content-page">
+        <section class="content-section" data-if="desktop">
+            <div class="content-section-head"><h3 class="content-section-title">This PC</h3></div>
+            <card>
+                <div class="flex items-center gap-4">
+                    <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-monitor.svg"/></div>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-medium">Render for your friends</p>
+                        <p class="text-muted text-sm">Lend this GPU to your friends. Renders run in a sealed container without network.</p>
+                    </div>
+                    <btn size="small" icon="settings" data-event-click="showView('node')">Settings</btn>
+                    <label class="toggle"><input type="checkbox" data-attrif-checked="renderHere" data-attrif-disabled="registeringNode.pending" data-event-change="setRenderHere(ev.checked)"/><span class="toggle-knob"></span></label>
+                </div>
+                <div class="flex items-center gap-3" data-if="renderHere">
+                    <span class="flex-1 text-muted text-sm">{{ nodeStatus }}</span>
+                </div>
+                <div class="alert danger" data-if="registeringNode.error != '' || nodeError != ''"><p class="alert-title">{{ registeringNode.error }}{{ nodeError }}</p></div>
+                <div class="item-group" data-if="nodeOffers.size > 0">
+                    <div data-for="offer : nodeOffers" class="item small outline">
+                        <div class="item-text"><p class="item-title">{{ offer.name }}</p><p class="item-detail">{{ offer.owner }} wants to render {{ offer.frames }} here</p></div>
+                        <btn size="small" variant="primary" data-event-click="acceptOffer(offer.jobId)">Accept</btn>
+                        <btn size="small" data-event-click="declineOffer(offer.jobId)">Decline</btn>
+                    </div>
+                </div>
+            </card>
+        </section>
+        <section class="content-section">
+            <div class="content-section-head"><h3 class="content-section-title">Your jobs</h3><span class="text-muted text-sm" data-if="jobRows.size > 0">{{ jobRows.size }}</span></div>
+            <p class="text-muted mb-4" data-if="jobs.loading && !jobs.ready">Loading</p>
+            <div class="alert danger mb-4" data-if="jobs.error != '' || linking.error != '' || downloadError != ''"><p class="alert-title">{{ jobs.error }}{{ linking.error }}{{ downloadError }}</p></div>
+            <div class="flex flex-col gap-3">
+                <div data-for="row : jobRows" class="item outline">
+                    <div class="item-text flex flex-col gap-2 cursor-pointer" data-event-click="openJob(row.id)">
+                        <div class="flex items-center gap-2">
+                            <p class="item-title truncate">{{ row.name }}</p>
+                            <span data-attr-class="'badge ' + row.tone">{{ row.status }}</span>
+                        </div>
+                        <progress data-attr-value="row.progress"/>
+                        <div class="flex items-center justify-between gap-4 item-detail">
+                            <span>Frame {{ row.frames }}</span>
+                            <span>{{ row.created }}</span>
+                        </div>
+                    </div>
+                    <btn size="small" variant="primary" icon="download" data-if="row.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadZip(row.id)">Download zip</btn>
+                </div>
+                <div class="item job-drop file-drop" data-event-filedrop="dropUpload()">
+                    <div class="flex-1 min-w-0 flex items-center gap-4" data-if="uploadStep == 0">
+                        <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
+                        <div class="item-text">
+                            <p class="item-title">New job</p>
+                            <p class="item-detail">Drop a .blend file or a project folder here. It renders with the settings in the file.</p>
+                        </div>
+                        <btn size="small" variant="primary" icon="upload" data-event-click="pickBlend()">Upload file</btn>
+                        <btn size="small" icon="folder" data-event-click="pickFolder()">Choose folder</btn>
+                    </div>
+                    <div class="flex-1 flex items-center gap-2" data-if="uploadStep == 1"><spinner/><span class="text-muted">Looking for .blend files</span></div>
+                    <div class="flex-1 flex flex-col gap-3" data-if="uploadStep == 2">
+                        <p class="item-title">Pick the .blend file to render</p>
+                        <div class="upload-blends flex flex-col gap-1">
+                            <div data-for="blend : blends"><btn variant="ghost" icon="file" data-event-click="chooseBlend(blend)">{{ blend }}</btn></div>
+                        </div>
+                        <div><btn size="small" variant="ghost" data-event-click="resetUpload()">Cancel</btn></div>
+                    </div>
+                    <div class="flex-1 flex flex-col gap-2" data-if="uploadStep >= 3">
+                        <div class="flex items-center gap-2">
+                            <spinner/>
+                            <p class="flex-1 item-title">{{ uploadTitle }}</p>
+                            <btn size="small" variant="ghost" data-attrif-disabled="uploadStep == 5" data-event-click="resetUpload()">Cancel</btn>
+                        </div>
+                        <progress data-if="uploadStep == 4" data-attr-value="uploadProgress"/>
+                        <p class="item-detail">{{ uploadText }}</p>
+                    </div>
+                </div>
+                <div class="alert danger" data-if="uploadError != ''"><p class="alert-title">{{ uploadError }}</p></div>
+            </div>
+        </section>
+        <section class="content-section" data-if="isAdmin">
+            <div class="content-section-head"><h3 class="content-section-title">Network</h3></div>
+            <card>
+                <div class="flex items-center gap-4">
+                    <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-hard-drive.svg"/></div>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-medium">Render nodes</p>
+                        <p class="text-muted text-sm" data-if="nodes.ready && nodeRows.size == 0">No render nodes yet.</p>
+                        <p class="text-muted text-sm" data-if="nodeRows.size > 0">{{ nodeRows.size }} PCs render for this network.</p>
+                    </div>
+                    <btn size="small" icon="settings" data-event-click="showView('admin-nodes')">Manage</btn>
+                </div>
+                <div class="alert danger" data-if="nodes.error != '' || settingNodeState.error != ''"><p class="alert-title">{{ nodes.error }}{{ settingNodeState.error }}</p></div>
+                <div class="item-group" data-if="nodeRows.size > 0">
+                    <div data-for="row : nodeRows" class="item small">
+                        <div class="item-text"><p class="item-title">{{ row.name }}</p><p class="item-detail">{{ row.hardware }}</p><p class="item-detail">Owner: {{ row.owner }}</p></div>
+                        <span data-attr-class="'badge ' + row.tone">{{ row.state }}</span>
+                        <btn size="small" variant="primary" data-if="!row.approved" data-attrif-disabled="settingNodeState.pending" data-event-click="approveNode(row.id)">Approve</btn>
+                    </div>
+                </div>
+            </card>
+        </section>
+    </div>
+</div>

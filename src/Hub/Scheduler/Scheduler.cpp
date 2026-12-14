@@ -694,6 +694,16 @@ Result<void> Scheduler::setNodeState(const AdminCaller&, const std::int64_t id, 
         return fail("not-found", "The hub has no such node.");
     announceNodes();
     announceOffers();
+    if (state != NodeState::Approved)
+        return {};
+    auto owner = query("SELECT owner FROM nodes WHERE id = ?", id);
+    if (!owner)
+        return std::unexpected(owner.error());
+    const auto found = owner->step();
+    if (!found)
+        return std::unexpected(found.error());
+    if (*found)
+        server.sendTo<nodeApproved>(std::string(owner->text(0)), id);
     return {};
 }
 

@@ -33,10 +33,11 @@ public:
     JobsView(RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window);
 
     void open(std::int64_t id);
+    void refresh();
 
 private:
     void apply(const JobSummary& changed);
-    void download(const Rml::String& file);
+    void save(std::int64_t id, const Rml::String& file, const Rml::String& fileName);
 
     RmlKit::UI::Router& router;
     SDL_Window* window;

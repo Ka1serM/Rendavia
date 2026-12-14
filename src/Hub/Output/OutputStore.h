@@ -44,6 +44,7 @@ public:
     Result<std::string> downloadLink(const PersonCaller& caller, std::int64_t jobId, std::string_view file);
     Result<RmlKit::Rpc::Download> download(std::string_view token);
     void pack(std::int64_t jobId);
+    Result<void> removeJob(std::int64_t jobId);
 
 private:
     struct OutputKey {

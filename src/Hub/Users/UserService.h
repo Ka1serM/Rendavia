@@ -1,8 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,10 +24,12 @@ namespace Rendavia::Hub {
 //! Uses its own connection, because the password handlers run on worker threads next to the other handlers.
 class UserService final {
 public:
+    using DeletedJobs = std::function<void(std::span<const std::int64_t> jobs)>;
+
     UserService();
 
     std::expected<void, RmlKit::Core::Error> open(const std::filesystem::path& databasePath);
-    void serve(RmlKit::Rpc::Server& server);
+    void serve(RmlKit::Rpc::Server& server, DeletedJobs deleted);
 
     RmlKit::Rpc::Result<std::string> createAdmin(std::string_view name);
     RmlKit::Rpc::Result<UserInfo> logIn(std::string_view name, std::string_view password, std::string_view address);
@@ -34,6 +39,7 @@ public:
     RmlKit::Rpc::Result<std::string> addUser(std::string_view name);
     RmlKit::Rpc::Result<std::string> resetPassword(std::string_view name);
     RmlKit::Rpc::Result<void> setDisabled(std::string_view admin, std::string_view name, bool disabled);
+    RmlKit::Rpc::Result<std::vector<std::int64_t>> deleteUser(std::string_view admin, std::string_view name);
 
 private:
     struct Stored {

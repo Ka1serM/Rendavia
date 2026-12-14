@@ -1,9 +1,12 @@
 #include "Hub/Users/UserService.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <format>
+#include <utility>
 
+#include "Hub/Blobs/Sql.h"
 #include "RmlKit/Rpc/Password.h"
 #include "RmlKit/Rpc/Server.h"
 
@@ -43,6 +46,24 @@ std::unexpected<RmlKit::Core::Error> unknownUser() {
     return fail("unknown-user", "There is no such user.");
 }
 
+constexpr std::array<std::string_view, 9> deleteOwnedRows{
+    "DELETE FROM sessions WHERE user = ?1",
+    "DELETE FROM job_chosen WHERE user = ?1 OR job IN (SELECT id FROM jobs WHERE owner = ?1)",
+    "DELETE FROM job_accepts WHERE node IN (SELECT id FROM nodes WHERE owner = ?1) OR job IN (SELECT id FROM jobs WHERE owner = ?1)",
+    "DELETE FROM job_declines WHERE node IN (SELECT id FROM nodes WHERE owner = ?1) OR job IN (SELECT id FROM jobs WHERE owner = ?1)",
+    "DELETE FROM tasks WHERE job IN (SELECT id FROM jobs WHERE owner = ?1)",
+    "UPDATE blobs SET refs = refs - (SELECT COUNT(DISTINCT f.job) FROM job_files f JOIN jobs j ON j.id = f.job WHERE j.owner = ?1 AND f.hash = blobs.hash) "
+    "WHERE hash IN (SELECT f.hash FROM job_files f JOIN jobs j ON j.id = f.job WHERE j.owner = ?1)",
+    "DELETE FROM job_files WHERE job IN (SELECT id FROM jobs WHERE owner = ?1)",
+    "DELETE FROM outputs WHERE job IN (SELECT id FROM jobs WHERE owner = ?1)",
+    "DELETE FROM jobs WHERE owner = ?1",
+};
+
+constexpr std::array<std::string_view, 2> deleteNodes{
+    "DELETE FROM node_capabilities WHERE node IN (SELECT id FROM nodes WHERE owner = ?1)",
+    "DELETE FROM nodes WHERE owner = ?1",
+};
+
 std::string newPassword() {
     return RmlKit::Rpc::newToken().substr(0, generatedPasswordLength);
 }
@@ -58,7 +79,7 @@ std::expected<void, RmlKit::Core::Error> UserService::open(const std::filesystem
     return database.open(databasePath.string());
 }
 
-void UserService::serve(RmlKit::Rpc::Server& server) {
+void UserService::serve(RmlKit::Rpc::Server& server, DeletedJobs deleted) {
     server.onWorker<Rendavia::logIn>([this](Session& session, const std::string& name, const std::string& password) -> Result<void> {
         const auto account = logIn(name, password, session.address());
         if (!account)
@@ -96,6 +117,14 @@ void UserService::serve(RmlKit::Rpc::Server& server) {
             return set;
         if (disabled)
             server.logout(name);
+        return {};
+    });
+    server.on<Rendavia::deleteUser>([this, &server, deleted = std::move(deleted)](const Admin& caller, const std::string& name) -> Result<void> {
+        const auto jobs = deleteUser(caller.user, name);
+        if (!jobs)
+            return std::unexpected(jobs.error());
+        server.logout(name);
+        deleted(*jobs);
         return {};
     });
 }
@@ -195,6 +224,46 @@ Result<void> UserService::setDisabled(std::string_view admin, std::string_view n
     if (database.changes() == 0)
         return unknownUser();
     return {};
+}
+
+Result<std::vector<std::int64_t>> UserService::deleteUser(std::string_view admin, std::string_view name) {
+    if (admin == name)
+        return fail("own-account", "An admin cannot delete the own account.");
+    const std::scoped_lock lock(mutex);
+    Sql::Transaction transaction(database);
+    if (auto begun = transaction.begin(); !begun)
+        return std::unexpected(begun.error());
+    auto owned = Sql::query(database, "SELECT id FROM jobs WHERE owner = ?1", name);
+    if (!owned)
+        return std::unexpected(owned.error());
+    std::vector<std::int64_t> jobs;
+    while (true) {
+        const auto row = owned->step();
+        if (!row)
+            return std::unexpected(row.error());
+        if (!*row)
+            break;
+        jobs.push_back(owned->integer(0));
+    }
+    for (const std::string_view sql : deleteOwnedRows)
+        if (auto ran = Sql::run(database, sql, name); !ran)
+            return std::unexpected(ran.error());
+    if (auto requeued = Sql::run(database,
+                                 "UPDATE tasks SET status = CASE WHEN status = ?2 THEN ?3 ELSE status END, node = NULL, lease_until = NULL "
+                                 "WHERE node IN (SELECT id FROM nodes WHERE owner = ?1)",
+                                 name, std::to_underlying(TaskStatus::Leased), std::to_underlying(TaskStatus::Queued));
+        !requeued)
+        return std::unexpected(requeued.error());
+    for (const std::string_view sql : deleteNodes)
+        if (auto ran = Sql::run(database, sql, name); !ran)
+            return std::unexpected(ran.error());
+    if (auto removed = Sql::run(database, "DELETE FROM users WHERE name = ?1", name); !removed)
+        return std::unexpected(removed.error());
+    if (database.changes() == 0)
+        return unknownUser();
+    if (auto committed = transaction.commit(); !committed)
+        return std::unexpected(committed.error());
+    return jobs;
 }
 
 Result<std::optional<UserService::Stored>> UserService::find(std::string_view name) {

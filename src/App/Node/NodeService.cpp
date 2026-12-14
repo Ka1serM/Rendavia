@@ -119,7 +119,7 @@ OfferRow offerRow(const Offer& offer) {
 }
 
 NodeService::NodeService(const RmlKit::UI::Scope scope, NodeHost host)
-    : host(std::move(host)), renderHere(scope, "renderHere", "node-render-here", false), paused(scope, "nodePaused", "node-paused", false), keys("node-keys"),
+    : host(std::move(host)), renderHere(scope, "renderHere", "node-render-here", false), keys("node-keys"),
       nodeId(scope, "nodeId", "node-id", 0), capabilities("node-capabilities"), memoryMegabytes(scope, "nodeMemory", "node-memory", 16384),
       cacheFolder(scope, "nodeCacheFolder", "node-cache-folder", defaultCacheFolder(this->host.appId)),
       cacheMegabytes(scope, "nodeCacheMegabytes", "node-cache-megabytes", 65536), autoAcceptUsers(scope, "autoAcceptUsers", "node-auto-accept-users"),
@@ -135,19 +135,13 @@ NodeService::NodeService(const RmlKit::UI::Scope scope, NodeHost host)
         startWithOs = *on;
     else
         fail(on.error());
-    RmlKit::UI::Model& model = scope.getModel();
-    model.on("toggleRenderHere", [this] {
-        if (renderHere())
-            turnOff();
-        else
-            turnOn();
-    });
-    model.on("toggleNodePaused", [this] {
-        setPaused(!paused());
-    });
-    model.on("signInNode", [this] {
-        if (client)
+    scope.getClient().on<Rendavia::nodeApproved>([this](const std::int64_t id) {
+        if (client && id == nodeId())
             logIn();
+    });
+    RmlKit::UI::Model& model = scope.getModel();
+    model.on("setRenderHere", [this](const bool on) {
+        setRenderHere(on);
     });
     model.on("acceptOffer", [this](const std::int64_t jobId) {
         accept(jobId);
@@ -169,10 +163,12 @@ NodeService::NodeService(const RmlKit::UI::Scope scope, NodeHost host)
             std::erase(users, user);
         });
     });
-    model.on("toggleStartWithOs", [this] {
-        toggleStartWithOs();
+    model.on("setStartWithOs", [this](const bool on) {
+        setStartWithOs(on);
     });
     refreshTray();
+    if (auto shown = tray.show(); !shown)
+        fail(shown.error());
     if (renderHere())
         turnOn();
 }
@@ -192,13 +188,21 @@ void NodeService::useImage(std::string value) {
         setup.check(image);
 }
 
+void NodeService::setRenderHere(const bool on) {
+    if (on == renderHere())
+        return;
+    if (on)
+        turnOn();
+    else
+        turnOff();
+}
+
 void NodeService::turnOn() {
     error = "";
     if (keys().publicKey.empty())
         keys = newKeys();
     renderHere = true;
-    if (auto shown = tray.show(); !shown)
-        fail(shown.error());
+    refreshTray();
     if (!image.empty())
         setup.check(image);
     if (nodeId() != 0) {
@@ -219,7 +223,6 @@ void NodeService::turnOff() {
     online = false;
     status = "Off";
     showOffers({});
-    tray.hide();
     refreshTray();
 }
 
@@ -258,35 +261,22 @@ void NodeService::logIn() {
 void NodeService::loggedIn() {
     error = "";
     online = true;
-    status = paused() ? "Paused" : "Online";
+    status = "Online";
     if (!capabilities().empty())
         report(capabilities());
-    setPaused(paused());
+    //! A node is either on the network and takes jobs or is off it, so it clears a pause from an older version.
+    client->call<Rendavia::setPaused>({false}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
+        if (!done)
+            fail(done.error());
+    });
+    if (!loop)
+        loop.emplace(*client, settings());
+    loop->start();
     client->call<Rendavia::offers>({}, [this](RmlKit::Rpc::Result<std::vector<Offer>> next) {
         if (!next)
             return fail(next.error());
         showOffers(std::move(*next));
     });
-}
-
-void NodeService::setPaused(const bool value) {
-    paused = value;
-    refreshTray();
-    if (!online())
-        return;
-    status = value ? "Paused" : "Online";
-    client->call<Rendavia::setPaused>({value}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
-        if (!done)
-            fail(done.error());
-    });
-    if (value) {
-        if (loop)
-            loop->stop();
-        return;
-    }
-    if (!loop)
-        loop.emplace(*client, settings());
-    loop->start();
 }
 
 void NodeService::showOffers(std::vector<Offer> next) {
@@ -353,10 +343,11 @@ void NodeService::refreshTray() {
                    [this] {
                        showWindow();
                    }},
-                  {paused() ? "Resume rendering" : "Pause rendering",
+                  {"Render for your friends",
                    [this] {
-                       setPaused(!paused());
-                   }},
+                       setRenderHere(!renderHere());
+                   },
+                   renderHere()},
                   {},
                   {"Quit", [this] {
                        host.quit();
@@ -368,10 +359,12 @@ void NodeService::showWindow() {
     SDL_RaiseWindow(host.window);
 }
 
-void NodeService::toggleStartWithOs() {
-    if (auto set = RmlKit::UI::setAutostart(host.appId, !startWithOs()); !set)
+void NodeService::setStartWithOs(const bool on) {
+    if (on == startWithOs())
+        return;
+    if (auto set = RmlKit::UI::setAutostart(host.appId, on); !set)
         return fail(set.error());
-    startWithOs = !startWithOs();
+    startWithOs = on;
 }
 
 void NodeService::fail(const RmlKit::Core::Error& failure) {

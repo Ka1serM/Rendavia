@@ -1,3 +1,9 @@
-.upload-drop { min-height: 280dp; align-items: center; justify-content: center; border-width: 2dp; }
-.upload-drop.file-over { border-color: #8f8f8fb3; background-color: #8080801f; }
+/*! Cards and rows are black, so the glow only shows around them. */
+.card, .item.outline, .job-drop { background-color: #000000; }
+.job-drop { border-color: #ffffff29; }
+.job-drop.file-over { border-color: #8f8f8fb3; background-color: #8080801f; }
 .upload-blends { max-height: 240dp; overflow-y: auto; }
+/*! A soft Blender orange glow lies in the top right corner of the app. */
+body { decorator: radial-gradient(circle farthest-corner at 100% 0%, #f5792a2e, #f5792a0a 35%, #f5792a00 65%); }
+/*! The title bar lets the glow show through. */
+.title-bar { background-color: transparent; }

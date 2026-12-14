@@ -140,6 +140,7 @@ inline constexpr RmlKit::Method<std::vector<UserInfo>()> users;
 inline constexpr RmlKit::Method<std::string(std::string name)> addUser;
 inline constexpr RmlKit::Method<std::string(std::string name)> resetPassword;
 inline constexpr RmlKit::Method<void(std::string name, bool disabled)> setDisabled;
+inline constexpr RmlKit::Method<void(std::string name)> deleteUser;
 inline constexpr RmlKit::Method<std::vector<JobSummary>()> allJobs;
 inline constexpr RmlKit::Method<std::vector<NodeInfo>()> nodes;
 inline constexpr RmlKit::Method<void(std::int64_t id, NodeState state)> setNodeState;
@@ -161,5 +162,7 @@ inline constexpr RmlKit::Method<void(std::int64_t taskId, std::string log)> fail
 inline constexpr RmlKit::Event<JobSummary> jobChanged;
 inline constexpr RmlKit::Event<std::vector<Offer>> offersChanged;
 inline constexpr RmlKit::Event<std::vector<NodeInfo>> nodesChanged;
+//! The hub tells the owner of a node that an admin approved it, so the node signs in.
+inline constexpr RmlKit::Event<std::int64_t> nodeApproved;
 
 }

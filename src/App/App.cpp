@@ -7,8 +7,12 @@
 #include "App/Views/JobsView.h"
 #include "App/Views/LoginView.h"
 #include "App/Views/UploadView.h"
+#include "RmlKit/UI/Backend/Dispatcher.h"
 #include "RmlKit/UI/Backend/OpenLink.h"
+#include "RmlKit/UI/Models/Persisted.h"
 #include "Shared/Api.h"
+
+#include <cctype>
 
 using namespace RmlKit::UI;
 
@@ -24,6 +28,19 @@ public:
     App() : Application({.id = "dev.marcelk.rendavia", .server = hubUrl, .tray = !PLATFORM_WEB}) {
         getRouter().guard([this](const Rml::String& view) {
             return guard(view);
+        });
+        on("toggleSidebar", [this] {
+            sidebar = !sidebar();
+        });
+        on("toggleDrawer", [this] {
+            drawer = !drawer();
+        });
+        on("pickView", [this](const Rml::String& view) {
+            drawer = false;
+            getRouter().show(view);
+        });
+        getHotkeys().bind("Mod+B", [this] {
+            sidebar = !sidebar();
         });
         on("openDownloadPage", [this] {
             if (auto opened = openLink(hub().data.downloadUrl); !opened)
@@ -43,13 +60,13 @@ private:
         if (!session().loggedIn)
             return "login";
         if (me().ready && me().data.mustChange)
-            return "change-password";
-        if (view == "login" || view == "home")
-            return "jobs";
+            return "account";
+        if (view == "login")
+            return "home";
         if (view.starts_with("admin-") && !isAdmin())
-            return "jobs";
+            return "home";
         if (PLATFORM_WEB && view.starts_with("node"))
-            return "jobs";
+            return "home";
         return view;
     }
 
@@ -67,11 +84,26 @@ private:
     Derived<bool> isAdmin{this, "isAdmin", [this] {
                               return me().ready && me().data.role == Role::Admin;
                           }};
+    Derived<bool> mustChangePassword{this, "mustChangePassword", [this] {
+                                         return me().ready && me().data.mustChange;
+                                     }};
+    Derived<Rml::String> initials{this, "initials", [this] {
+                                      Rml::String letters = session().user.substr(0, 2);
+                                      for (char& letter : letters)
+                                          letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+                                      return letters;
+                                  }};
+    Derived<Rml::String> roleName{this, "roleName", [this]() -> Rml::String {
+                                      return isAdmin() ? "Admin" : "Friend";
+                                  }};
+    State<bool> accountMenu{this, "accountMenu"};
+    Persisted<bool> sidebar{this, "sidebar", "sidebar", true};
+    State<bool> drawer{this, "drawer"};
     State<Rml::String> linkError{this, "linkError"};
     LoginView login{this, getRouter()};
     JobsView jobs{this, getRouter(), getWindow()};
-    UploadView upload{this, getRouter(), getWindow(), [this](const std::int64_t job) {
-                          jobs.open(job);
+    UploadView upload{this, getWindow(), [this](std::int64_t) {
+                          jobs.refresh();
                       }};
     AdminView admin{this};
     State<bool> desktop{this, "desktop", !PLATFORM_WEB};
@@ -86,8 +118,10 @@ private:
                                 quit();
                             }}};
     Effect nodeImage{[this] {
-        if (hub().ready)
-            node.useImage(hub().data.image);
+        if (!hub().ready)
+            return;
+        //! The setup check reads and writes states, which an effect must not do while it tracks its reads.
+        RmlKit::UI::Dispatcher::postUi([this, image = hub().data.image]() mutable { node.useImage(std::move(image)); });
     }};
 #endif
 };

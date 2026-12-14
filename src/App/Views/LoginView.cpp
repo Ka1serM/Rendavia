@@ -39,7 +39,7 @@ void LoginView::changePassword() {
         oldPassword = "";
         newPassword = "";
         repeatedPassword = "";
-        router.show("jobs");
+        router.show("home");
     });
 }
 

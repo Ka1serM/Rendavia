@@ -1,0 +1,25 @@
+<div id="account" class="view page-scroll" nav="account">
+    <div class="content-page">
+        <div class="alert warning mb-4" data-if="mustChangePassword"><p class="alert-title">Choose a new password before you continue.</p></div>
+        <section class="content-section">
+            <div class="item outline">
+                <avatar>{{ initials }}</avatar>
+                <div class="item-text"><p class="item-title">{{ session.user }}</p><p class="item-detail">{{ roleName }}</p></div>
+                <btn variant="secondary" icon="log-out" data-attrif-disabled="loggingOut.pending" data-event-click="logOut()">Log out</btn>
+            </div>
+        </section>
+        <section class="content-section">
+            <div class="content-section-head"><h3 class="content-section-title">Change password</h3></div>
+            <card>
+                <field label="Current password"><input class="input" type="password" data-value="oldPassword"/></field>
+                <field label="New password"><input class="input" type="password" data-value="newPassword"/></field>
+                <field label="Repeat the new password"><input class="input" type="password" data-value="repeatedPassword"/></field>
+                <p class="text-muted text-sm" data-if="newPassword != '' && passwordProblem != ''">{{ passwordProblem }}</p>
+                <div class="alert danger" data-if="changingPassword.error != ''"><p class="alert-title">{{ changingPassword.error }}</p></div>
+                <div class="flex justify-end">
+                    <btn variant="primary" data-attrif-disabled="changingPassword.pending || passwordProblem != ''" data-event-click="changePassword()">Change password</btn>
+                </div>
+            </card>
+        </section>
+    </div>
+</div>

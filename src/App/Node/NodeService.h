@@ -54,12 +54,12 @@ public:
     void useImage(std::string value);
 
 private:
+    void setRenderHere(bool on);
     void turnOn();
     void turnOff();
     void connect();
     void logIn();
     void loggedIn();
-    void setPaused(bool paused);
     void showOffers(std::vector<Offer> next);
     void autoAccept();
     bool autoAccepts(const Offer& offer) const;
@@ -68,13 +68,12 @@ private:
     void report(std::vector<Capability> tested);
     void refreshTray();
     void showWindow();
-    void toggleStartWithOs();
+    void setStartWithOs(bool on);
     void fail(const RmlKit::Core::Error& error);
     NodeSettings settings() const;
 
     NodeHost host;
     RmlKit::UI::Persisted<bool> renderHere;
-    RmlKit::UI::Persisted<bool> paused;
     RmlKit::UI::Persisted<NodeKeys> keys;
     RmlKit::UI::Persisted<std::int64_t> nodeId;
     RmlKit::UI::Persisted<std::vector<Capability>> capabilities;
