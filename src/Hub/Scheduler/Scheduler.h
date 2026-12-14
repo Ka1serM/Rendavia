@@ -32,6 +32,8 @@ public:
 
     void serve();
     void onPacking(std::function<void(std::int64_t job)> action);
+    //! Moves a job whose frames are all done to packing and starts the zip.
+    Result<void> pack(std::int64_t job);
 
     Result<std::int64_t> registerNode(const PersonCaller& caller, std::string_view name, std::string_view publicKey, std::string_view gpu,
                                       std::int64_t vramBytes);

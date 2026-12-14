@@ -42,7 +42,7 @@
         <section class="content-section">
             <div class="content-section-head"><h3 class="content-section-title">Your jobs</h3><span class="text-muted text-sm" data-if="jobRows.size > 0">{{ jobRows.size }}</span></div>
             <p class="text-muted mb-4" data-if="jobs.loading && !jobs.ready">Loading</p>
-            <div class="alert danger mb-4" data-if="jobs.error != '' || linking.error != '' || downloadError != ''"><p class="alert-title">{{ jobs.error }}{{ linking.error }}{{ downloadError }}</p></div>
+            <div class="alert danger mb-4" data-if="jobs.error != '' || linking.error != '' || downloadError != '' || resubmitting.error != ''"><p class="alert-title">{{ jobs.error }}{{ linking.error }}{{ downloadError }}{{ resubmitting.error }}</p></div>
             <div class="flex flex-col gap-3">
                 <div data-for="row : jobRows" class="item outline">
                     <div class="item-text flex flex-col gap-2 cursor-pointer" data-event-click="openJob(row.id)">
@@ -57,6 +57,7 @@
                         </div>
                     </div>
                     <btn size="small" variant="primary" icon="download" data-if="row.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadZip(row.id)">Download zip</btn>
+                    <btn size="small" variant="primary" icon="refresh-cw" data-if="row.status == 'Failed' || row.status == 'Cancelled' || row.status == 'Needs a fix'" data-attrif-disabled="resubmitting.pending" data-event-click="retryJob(row.id)">Retry</btn>
                 </div>
                 <div class="item job-drop file-drop" data-event-filedrop="dropUpload()">
                     <div class="flex-1 min-w-0 flex items-center gap-4 phone-wrap" data-if="uploadStep == 0">

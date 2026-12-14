@@ -51,7 +51,7 @@ bool cancellable(const JobStatus status) {
 }
 
 bool resubmittable(const JobStatus status) {
-    return status == JobStatus::NeedsFix || status == JobStatus::Failed || status == JobStatus::Cancelled;
+    return status == JobStatus::NeedsFix || status == JobStatus::Failed || status == JobStatus::Cancelled || status == JobStatus::Done;
 }
 
 }
@@ -279,14 +279,20 @@ Result<void> JobService::resubmitJob(const PersonCaller& caller, const std::int6
     const auto visible = visibleJob(caller, id);
     if (!visible)
         return std::unexpected(visible.error());
-    if (visible->owner != caller.user)
-        return fail("not-found", "The hub has no such job.");
     if (!resubmittable(visible->status))
-        return fail("bad-state", "Only a job that needs a fix, failed or was cancelled can be submitted again.");
+        return fail("bad-state", "Only a job that has ended can be rendered again.");
+    if (visible->status == JobStatus::Failed || visible->status == JobStatus::Cancelled) {
+        const auto retried = retryTasks(id);
+        if (!retried)
+            return std::unexpected(retried.error());
+        if (*retried)
+            return {};
+    }
+    //! A job without frame tasks, or a done job, starts again at the inspection, and the nodes that accepted it keep their accept.
     Sql::Transaction transaction(database);
     if (auto begun = transaction.begin(); !begun)
         return begun;
-    for (const std::string_view table : {"tasks", "outputs", "job_accepts", "job_declines"})
+    for (const std::string_view table : {"tasks", "outputs", "job_declines"})
         if (auto cleared = Sql::run(database, "DELETE FROM " + std::string(table) + " WHERE job = ?", id); !cleared)
             return cleared;
     if (auto reset = Sql::run(database, "UPDATE jobs SET status = ?, image_digest = ?, report = NULL, inspection_log = NULL, finished = NULL WHERE id = ?",
@@ -297,6 +303,38 @@ Result<void> JobService::resubmitJob(const PersonCaller& caller, const std::int6
         return committed;
     announce(id);
     return {};
+}
+
+//! A retry queues the failed frames again and keeps the done frames; when all frames are done, only the zip is made again.
+Result<bool> JobService::retryTasks(const std::int64_t id) {
+    auto counted = Sql::query(database, "SELECT COUNT(*), COALESCE(SUM(status != ?), 0) FROM tasks WHERE job = ?", integer(TaskStatus::Done), id);
+    if (!counted)
+        return std::unexpected(counted.error());
+    if (auto row = counted->step(); !row)
+        return std::unexpected(row.error());
+    if (counted->integer(0) == 0)
+        return false;
+    const bool open = counted->integer(1) != 0;
+    Sql::Transaction transaction(database);
+    if (auto begun = transaction.begin(); !begun)
+        return std::unexpected(begun.error());
+    if (auto queued = Sql::run(database, "UPDATE tasks SET status = ?, node = NULL, lease_until = NULL, attempts = 0, log = NULL WHERE job = ? AND status = ?",
+                               integer(TaskStatus::Queued), id, integer(TaskStatus::Failed));
+        !queued)
+        return std::unexpected(queued.error());
+    if (auto reset = Sql::run(database, "UPDATE jobs SET status = ?, image_digest = ?, finished = NULL WHERE id = ?", integer(JobStatus::Waiting),
+                              std::string_view(image), id);
+        !reset)
+        return std::unexpected(reset.error());
+    if (auto committed = transaction.commit(); !committed)
+        return std::unexpected(committed.error());
+    if (!open) {
+        if (auto packed = scheduler.pack(id); !packed)
+            return std::unexpected(packed.error());
+        return true;
+    }
+    announce(id);
+    return true;
 }
 
 Result<std::vector<std::string>> JobService::userNames(const PersonCaller&) {

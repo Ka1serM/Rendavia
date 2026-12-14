@@ -157,6 +157,14 @@ void Scheduler::onPacking(std::function<void(std::int64_t job)> action) {
     packing = std::move(action);
 }
 
+Result<void> Scheduler::pack(const std::int64_t job) {
+    if (auto packed = setJobStatus(job, JobStatus::Packing); !packed)
+        return packed;
+    if (packing)
+        packing(job);
+    return {};
+}
+
 Result<std::int64_t> Scheduler::registerNode(const PersonCaller& caller, const std::string_view name, const std::string_view publicKey,
                                              const std::string_view gpu, const std::int64_t vramBytes) {
     std::array<std::uint8_t, 32> key{};
@@ -628,11 +636,7 @@ Result<void> Scheduler::finishTask(const NodeCaller& caller, const std::int64_t 
         announceJob(task->job);
         return {};
     }
-    if (auto packed = setJobStatus(task->job, JobStatus::Packing); !packed)
-        return packed;
-    if (packing)
-        packing(task->job);
-    return {};
+    return pack(task->job);
 }
 
 Result<void> Scheduler::failTask(const NodeCaller& caller, const std::int64_t taskId, const std::string_view log) {

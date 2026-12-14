@@ -112,6 +112,9 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
             detail.refetch();
         });
     });
+    model.on("retryJob", [this](const std::int64_t id) {
+        resubmitting.run(id);
+    });
     model.on("downloadOutput", [this](const Rml::String& file) {
         save(selected(), file, file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1));
     });

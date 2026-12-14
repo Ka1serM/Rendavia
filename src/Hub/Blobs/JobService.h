@@ -36,6 +36,7 @@ private:
     };
 
     Result<Owned> visibleJob(const PersonCaller& caller, std::int64_t id);
+    Result<bool> retryTasks(std::int64_t id);
     Result<void> insertJob(const PersonCaller& caller, std::string_view name, std::string_view blendPath, Renderers renderers);
     Result<void> insertFile(std::int64_t job, const FileEntry& file);
     Result<std::vector<JobSummary>> summaries(Statement& ids);

@@ -183,7 +183,7 @@ TEST_CASE("createJob checks its files and counts the blob references") {
     CHECK(theirs->empty());
 }
 
-TEST_CASE("a job shows its outputs and task logs, cancels and goes back to inspection") {
+TEST_CASE("a job shows its outputs and task logs, cancels, retries its open frames and renders again from the inspection") {
     Fixture fixture;
     const std::string blend = fixture.upload(*fixture.ann, "blend");
     const std::int64_t id = fixture.createJob({{"scene.blend", blend, 5}});
@@ -205,11 +205,25 @@ TEST_CASE("a job shows its outputs and task logs, cancels and goes back to inspe
     CHECK(fixture.integer("SELECT status FROM jobs") == static_cast<std::int64_t>(JobStatus::Cancelled));
     CHECK(fixture.integer("SELECT COUNT(*) FROM tasks WHERE status = 3") == 1);
     CHECK(fixture.jobs.cancelJob(Fixture::caller(*fixture.ann), id).error().code == "bad-state");
-    CHECK(fixture.jobs.resubmitJob(Fixture::caller(*fixture.ada), id).error().code == "not-found");
+    CHECK(fixture.jobs.resubmitJob(Fixture::caller(*fixture.bob), id).error().code == "not-found");
+    ensure(fixture.database.execute("INSERT INTO nodes VALUES (7, 'bob', 'pc', 'k', 'RTX', 1, 1, 0, 0, 0); INSERT INTO job_accepts VALUES (1, 7)"));
 
+    ensure(fixture.jobs.resubmitJob(Fixture::caller(*fixture.ann), id));
+    CHECK(fixture.integer("SELECT status FROM jobs WHERE finished IS NULL") == static_cast<std::int64_t>(JobStatus::Waiting));
+    CHECK(fixture.integer("SELECT COUNT(*) FROM tasks WHERE status = 0 AND attempts = 0 AND log IS NULL") == 1);
+    CHECK(fixture.integer("SELECT COUNT(*) FROM tasks WHERE status = 2 AND log = 'ok'") == 1);
+    CHECK(fixture.integer("SELECT COUNT(*) FROM outputs") == 1);
+    CHECK(fixture.jobs.resubmitJob(Fixture::caller(*fixture.ann), id).error().code == "bad-state");
+
+    ensure(fixture.database.execute("UPDATE tasks SET status = 2; UPDATE jobs SET status = 6"));
+    ensure(fixture.jobs.resubmitJob(Fixture::caller(*fixture.ada), id));
+    CHECK(fixture.integer("SELECT status FROM jobs") == static_cast<std::int64_t>(JobStatus::Packing));
+
+    ensure(fixture.database.execute("UPDATE jobs SET status = 5"));
     ensure(fixture.jobs.resubmitJob(Fixture::caller(*fixture.ann), id));
     CHECK(fixture.integer("SELECT status FROM jobs WHERE report IS NULL AND finished IS NULL") == static_cast<std::int64_t>(JobStatus::Inspecting));
     CHECK(fixture.integer("SELECT COUNT(*) FROM tasks") + fixture.integer("SELECT COUNT(*) FROM outputs") == 0);
+    CHECK(fixture.integer("SELECT COUNT(*) FROM job_accepts") == 1);
 }
 
 TEST_CASE("a node downloads only the blobs of a job that it holds a lease on") {

@@ -9,10 +9,12 @@
                 <div class="content-page-actions">
                     <span data-attr-class="'badge ' + currentJob.tone">{{ currentJob.status }}</span>
                     <btn variant="secondary" data-if="currentJob.active" data-attrif-disabled="cancelling.pending" data-event-click="cancelJob()">Cancel job</btn>
-                    <btn variant="secondary" data-if="currentJob.status == 'Needs a fix' || currentJob.status == 'Failed' || currentJob.status == 'Cancelled'" data-attrif-disabled="resubmitting.pending" data-event-click="resubmitJob()">Resubmit</btn>
+                    <btn variant="primary" icon="refresh-cw" data-if="currentJob.status == 'Needs a fix' || currentJob.status == 'Failed' || currentJob.status == 'Cancelled'" data-attrif-disabled="resubmitting.pending" data-event-click="resubmitJob()">Retry</btn>
+                    <btn variant="secondary" icon="refresh-cw" data-if="currentJob.status == 'Done'" data-attrif-disabled="resubmitting.pending" data-event-click="resubmitJob()">Render again</btn>
                     <btn variant="primary" icon="download" data-if="currentJob.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadOutput('')">Download zip</btn>
                 </div>
             </div>
+            <p class="text-muted mb-4" data-if="currentJob.status == 'Failed' || currentJob.status == 'Cancelled'">Retry renders the frames that are not done again. The done frames stay.</p>
             <p class="text-muted mb-4" data-if="currentJob.status == 'Waiting'">The job waits until a render node accepts it. The owner of a node accepts it in the Rendavia app on that PC.</p>
             <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != '' || resubmitting.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}{{ resubmitting.error }}</p></div>
             <section class="content-section">
