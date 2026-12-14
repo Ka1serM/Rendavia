@@ -236,7 +236,7 @@ TEST_CASE("offers follow the renderers of the job") {
     const std::int64_t chosen = hub.job("bob", Renderers::Chosen, frames(1, 10));
 
     CHECK(hub.offerIds(admin) == std::vector{adminOnly, trusted, chosen});
-    CHECK(hub.offerIds(own) == std::vector{adminOnly, trusted, chosen});
+    CHECK(hub.offerIds(own).empty());
     CHECK(hub.offerIds(other).empty());
 
     ensure(hub.scheduler.setNodeTrusted(hub.admin(), other.id, true));
@@ -262,9 +262,20 @@ TEST_CASE("offers need a capability for the engine and leases use the best devic
     CHECK((*lease)->files[0].size == 10);
 }
 
-TEST_CASE("accept and decline change the offers and the leases") {
+TEST_CASE("a node takes the jobs of its owner without an offer") {
     Fixture hub;
     const Node node = hub.node("bob", 1);
+    const std::int64_t job = hub.job("bob", Renderers::AdminOnly, frames(1, 1));
+    CHECK(hub.offerIds(node).empty());
+    const auto lease = hub.scheduler.nextTask(node.caller());
+    ensure(lease);
+    ensure(*lease);
+    CHECK((*lease)->jobId == job);
+}
+
+TEST_CASE("accept and decline change the offers and the leases") {
+    Fixture hub;
+    const Node node = hub.node("ada", 1);
     const std::int64_t first = hub.job("bob", Renderers::AdminOnly, frames(1, 1));
     const std::int64_t second = hub.job("bob", Renderers::AdminOnly, frames(1, 1));
     CHECK(*hub.scheduler.nextTask(node.caller()) == std::nullopt);
@@ -424,6 +435,7 @@ TEST_CASE("an inspection report makes the job wait or need a fix") {
     Fixture hub;
     const Node bob = hub.node("bob", 1);
     const Node cid = hub.node("cid", 2);
+    const Node ada = hub.node("ada", 3);
     const std::int64_t first = hub.inspecting("bob", Renderers::AdminOnly);
     const std::int64_t second = hub.inspecting("bob", Renderers::AdminOnly);
     ensure(hub.scheduler.nextInspection(bob.caller()));
@@ -432,7 +444,7 @@ TEST_CASE("an inspection report makes the job wait or need a fix") {
     CHECK(hub.scheduler.finishInspection(cid.caller(), first, clean).error().code == "lease-lost");
     ensure(hub.scheduler.finishInspection(bob.caller(), first, clean));
     CHECK(hub.status(first) == JobStatus::Waiting);
-    CHECK(hub.offerIds(bob) == std::vector<std::int64_t>{first});
+    CHECK(hub.offerIds(ada) == std::vector<std::int64_t>{first});
 
     ensure(hub.scheduler.nextInspection(bob.caller()));
     const std::string missing = R"({"blendPath":"a.blend","engine":"Cycles","frameStart":1,"frameEnd":2,"frameStep":1,"width":8,"height":8,"outputFormat":"PNG","video":false,"missing":[{"path":"x.vdb","absolute":false,"outsideProject":false}]})";

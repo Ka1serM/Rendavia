@@ -282,7 +282,8 @@ Result<std::vector<Scheduler::Candidate>> Scheduler::candidates(const std::int64
             break;
         capabilities.push_back({.engine = static_cast<Engine>(capabilityRows->integer(0)), .device = static_cast<Device>(capabilityRows->integer(1))});
     }
-    auto jobs = query("SELECT j.id, j.owner, j.name, j.report, EXISTS (SELECT 1 FROM job_accepts a WHERE a.job = j.id AND a.node = n.id) "
+    //! A node takes the jobs of its own owner without an offer, so nobody has to accept their own render on their own PC.
+    auto jobs = query("SELECT j.id, j.owner, j.name, j.report, n.owner = j.owner OR EXISTS (SELECT 1 FROM job_accepts a WHERE a.job = j.id AND a.node = n.id) "
                       "FROM jobs j, nodes n JOIN users u ON u.name = n.owner "
                       "WHERE n.id = ?1 AND n.state = ?2 AND j.status IN (?3, ?4) AND j.report IS NOT NULL "
                       "AND NOT EXISTS (SELECT 1 FROM job_declines d WHERE d.job = j.id AND d.node = n.id) "

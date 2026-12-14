@@ -13,6 +13,7 @@
                     <btn variant="primary" icon="download" data-if="currentJob.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadOutput('')">Download zip</btn>
                 </div>
             </div>
+            <p class="text-muted mb-4" data-if="currentJob.status == 'Waiting'">The job waits until a render node accepts it. The owner of a node accepts it in the Rendavia app on that PC.</p>
             <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != '' || resubmitting.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}{{ resubmitting.error }}</p></div>
             <section class="content-section">
                 <div class="content-section-head"><h3 class="content-section-title">Progress</h3><span class="text-muted text-sm">{{ currentJob.frames }} frames</span></div>
