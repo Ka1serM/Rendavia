@@ -4,10 +4,13 @@
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
+#include <iostream>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+
+#include <unistd.h>
 
 #include "Hub/Blobs/BlobStore.h"
 #include "Hub/Blobs/JobService.h"
@@ -71,12 +74,29 @@ int createAdmin(std::string_view name) {
         std::fprintf(stderr, "%s\n", opened.error().message.c_str());
         return 1;
     }
+    //! A piped line becomes the password, so it is in no argument list and no output; a terminal gets a password that must change at the first login.
+    const bool piped = !isatty(STDIN_FILENO);
+    std::string chosen;
+    if (piped) {
+        std::getline(std::cin, chosen);
+        if (chosen.size() < UserService::minimumPasswordLength || chosen.size() > UserService::maximumPasswordLength) {
+            std::fprintf(stderr, "A password has %zu to %zu characters.\n", UserService::minimumPasswordLength, UserService::maximumPasswordLength);
+            return 1;
+        }
+    }
     const auto password = users.createAdmin(name);
     if (!password) {
         std::fprintf(stderr, "%s\n", password.error().message.c_str());
         return 1;
     }
-    std::printf("%s\n", password->c_str());
+    if (!piped) {
+        std::printf("%s\n", password->c_str());
+        return 0;
+    }
+    if (auto changed = users.changePassword(name, *password, chosen, "create-admin"); !changed) {
+        std::fprintf(stderr, "%s\n", changed.error().message.c_str());
+        return 1;
+    }
     return 0;
 }
 

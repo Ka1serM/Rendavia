@@ -24,8 +24,6 @@ constexpr std::uint32_t failuresPerAddress = 20;
 constexpr std::uint32_t failuresPerName = 5;
 constexpr auto failureWindow = std::chrono::minutes(15);
 constexpr std::size_t maximumNameLength = 32;
-constexpr std::size_t minimumPasswordLength = 10;
-constexpr std::size_t maximumPasswordLength = 256;
 constexpr std::size_t generatedPasswordLength = 20;
 
 using AnyUser = Authorized<Role::User, Role::Admin, Role::PasswordChange>;

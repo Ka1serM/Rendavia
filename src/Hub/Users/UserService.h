@@ -24,6 +24,9 @@ namespace Rendavia::Hub {
 //! Uses its own connection, because the password handlers run on worker threads next to the other handlers.
 class UserService final {
 public:
+    static constexpr std::size_t minimumPasswordLength = 10;
+    static constexpr std::size_t maximumPasswordLength = 256;
+
     using DeletedJobs = std::function<void(std::span<const std::int64_t> jobs)>;
 
     UserService();
