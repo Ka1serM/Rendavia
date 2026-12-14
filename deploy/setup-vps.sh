@@ -7,7 +7,11 @@ if ! id rendavia > /dev/null 2>&1; then
     useradd --system --create-home --home-dir /var/lib/rendavia --shell /sbin/nologin rendavia
 fi
 
-install -d -m 750 -o rendavia -g rendavia /var/lib/rendavia /var/lib/rendavia/data
+mountpoint -q /mnt/data || { echo "Unlock and mount the 4 TB disk at /mnt/data first."; exit 1; }
+install -d -m 750 -o rendavia -g rendavia /var/lib/rendavia /mnt/data/rendavia /mnt/data/rendavia/data
+data_label='/mnt/data/rendavia(/.*)?'
+semanage fcontext -l -C | grep -qF "$data_label" || semanage fcontext -a -t var_lib_t "$data_label"
+restorecon -R /mnt/data/rendavia
 if [ ! -s /var/lib/rendavia/download.key ]; then
     head -c 64 /dev/urandom > /var/lib/rendavia/download.key
 fi
@@ -16,7 +20,7 @@ chmod 600 /var/lib/rendavia/download.key
 
 install -d -m 755 /etc/rendavia /opt/rendavia /usr/local/libexec
 cat > /etc/rendavia/rendavia-server.env << ENV
-RENDAVIA_DATA=/var/lib/rendavia/data
+RENDAVIA_DATA=/mnt/data/rendavia/data
 RENDAVIA_PORT=9081
 RENDAVIA_ORIGIN=https://rendavia.marcelk.dev
 RENDAVIA_DOWNLOAD_KEY_FILE=/var/lib/rendavia/download.key
@@ -27,6 +31,7 @@ install -m 755 rendavia-server-update /usr/local/libexec/rendavia-server-update
 install -m 644 rendavia-server.service rendavia-server-update.service rendavia-server-update.path /etc/systemd/system/
 restorecon -R /etc/rendavia /opt/rendavia /usr/local/libexec /etc/systemd/system /var/lib/rendavia
 systemctl daemon-reload
+systemctl disable rendavia-server 2> /dev/null || true
 systemctl enable rendavia-server
 systemctl enable --now rendavia-server-update.path
 

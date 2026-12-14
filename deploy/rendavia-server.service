@@ -1,7 +1,9 @@
 [Unit]
 Description=Rendavia server, the WebSocket and the downloads behind https://rendavia.marcelk.dev
-After=network-online.target
+After=network-online.target mnt-data.mount
 Wants=network-online.target
+#! The files are on the encrypted 4 TB disk, which is unlocked by hand, so the server runs only while that disk is mounted.
+BindsTo=mnt-data.mount
 
 [Service]
 User=rendavia
@@ -16,9 +18,9 @@ RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/rendavia
+ReadWritePaths=/var/lib/rendavia /mnt/data/rendavia
 PrivateTmp=yes
 MemoryMax=2G
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=mnt-data.mount
