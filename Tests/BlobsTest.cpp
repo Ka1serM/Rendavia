@@ -82,7 +82,7 @@ struct Fixture {
         ensure(blobs.open(data / "hub.sqlite"));
         write(data / "key", std::string(32, 'k'));
         ensure(outputs.open((data / "hub.sqlite").string(), data / "key"));
-        jobs.onCreated([this](const std::int64_t job) {
+        jobs.onFilesChanged([this](const std::int64_t job) {
             ensure(outputs.linkFiles(job));
         });
     }
@@ -302,4 +302,29 @@ TEST_CASE("a job keeps its uploaded files by their names in a folder of hard lin
     ensure(fixture.outputs.removeJob(id));
     CHECK(!std::filesystem::exists(folder));
     CHECK(std::filesystem::exists(fixture.data / "blobs" / texture.substr(0, 2) / texture));
+}
+
+TEST_CASE("the owner adds the linked files to a job that needs a fix, and the hub inspects it again") {
+    Fixture fixture;
+    const std::string blend = fixture.upload(*fixture.ann, "blend");
+    const std::string texture = fixture.upload(*fixture.ann, "texture");
+    const std::int64_t id = fixture.createJob({{"scene.blend", blend, 5}});
+    const auto add = [&](Session& session, std::vector<FileEntry> files) {
+        return fixture.jobs.addJobFiles(Fixture::caller(session), id, files);
+    };
+    CHECK(add(*fixture.ann, {{"tex/a.png", texture, 7}}).error().code == "bad-state");
+    ensure(fixture.database.execute("UPDATE jobs SET status = " + std::to_string(static_cast<int>(JobStatus::NeedsFix)) + ", report = '{}'"));
+    CHECK(add(*fixture.bob, {{"tex/a.png", texture, 7}}).error().code == "not-found");
+    CHECK(add(*fixture.ann, {{"../a.png", texture, 7}}).error().code == "bad-path");
+    CHECK(add(*fixture.ann, {{"scene.blend", texture, 7}}).error().code == "bad-path");
+    CHECK(add(*fixture.ann, {{"tex/a.png", texture, 6}}).error().code == "bad-size");
+    CHECK(fixture.integer("SELECT COUNT(*) FROM job_files") == 1);
+    CHECK(fixture.integer("SELECT refs FROM blobs WHERE size = 7") == 0);
+
+    ensure(add(*fixture.ann, {{"tex/a.png", texture, 7}, {"linked/b.png", texture, 7}}));
+    CHECK(fixture.integer("SELECT COUNT(*) FROM job_files") == 3);
+    CHECK(fixture.integer("SELECT refs FROM blobs WHERE size = 7") == 1);
+    CHECK(fixture.integer("SELECT status FROM jobs") == static_cast<std::int64_t>(JobStatus::Inspecting));
+    CHECK(fixture.integer("SELECT report IS NULL FROM jobs") == 1);
+    CHECK(std::filesystem::is_regular_file(fixture.data / "files" / std::to_string(id) / "linked/b.png"));
 }

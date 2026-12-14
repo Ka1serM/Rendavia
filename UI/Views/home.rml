@@ -64,29 +64,33 @@
                         <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
                         <div class="item-text flex-1 min-w-0">
                             <p class="item-title">New job</p>
-                            <p class="item-detail">Drop a .blend file or a project folder here.</p>
+                            <p class="item-detail">Drop a .blend file here.</p>
                         </div>
                         <div class="flex items-center gap-2 phone-full">
                             <btn size="small" variant="primary" icon="upload" data-event-click="pickBlend()">Upload file</btn>
-                            <btn size="small" icon="folder" data-event-click="pickFolder()">Choose folder</btn>
                         </div>
                     </div>
-                    <div class="flex-1 flex items-center gap-2" data-if="uploadStep == 1"><spinner/><span class="text-muted">Looking for .blend files</span></div>
-                    <div class="flex-1 flex flex-col gap-3" data-if="uploadStep == 2">
-                        <p class="item-title">Pick the .blend file to render</p>
-                        <div class="upload-blends flex flex-col gap-1">
-                            <div data-for="blend : blends"><btn variant="ghost" icon="file" data-event-click="chooseBlend(blend)">{{ blend }}</btn></div>
-                        </div>
-                        <div><btn size="small" variant="ghost" data-event-click="resetUpload()">Cancel</btn></div>
-                    </div>
-                    <div class="flex-1 flex flex-col gap-2" data-if="uploadStep >= 3">
+                    <div class="flex-1 flex flex-col gap-2" data-if="uploadStep >= 1 && uploadStep <= 5">
                         <div class="flex items-center gap-2">
                             <spinner/>
                             <p class="flex-1 item-title">{{ uploadTitle }}</p>
-                            <btn size="small" variant="ghost" data-attrif-disabled="uploadStep == 5" data-event-click="resetUpload()">Cancel</btn>
+                            <btn size="small" variant="ghost" data-attrif-disabled="uploadStep == 3" data-event-click="resetUpload()">Cancel</btn>
                         </div>
-                        <progress data-if="uploadStep == 4" data-attr-value="uploadProgress"/>
+                        <progress data-if="uploadStep == 2" data-attr-value="uploadProgress"/>
                         <p class="item-detail">{{ uploadText }}</p>
+                    </div>
+                    <div class="flex-1 flex flex-col gap-3" data-if="uploadStep == 6">
+                        <div>
+                            <p class="item-title">{{ uploadTitle }}</p>
+                            <p class="item-detail">{{ uploadText }}</p>
+                        </div>
+                        <div class="upload-missing flex flex-col gap-1">
+                            <p data-for="file : missingFiles" class="truncate text-muted">{{ file }}</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <btn size="small" variant="primary" icon="folder" data-event-click="searchFolder()">Choose folder</btn>
+                            <btn size="small" variant="ghost" data-event-click="resetUpload()">Keep job</btn>
+                        </div>
                     </div>
                 </div>
                 <div class="alert danger" data-if="uploadError != ''"><p class="alert-title">{{ uploadError }}</p></div>

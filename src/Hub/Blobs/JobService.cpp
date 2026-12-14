@@ -1,6 +1,7 @@
 #include "Hub/Blobs/JobService.h"
 
 #include <algorithm>
+#include <format>
 #include <ranges>
 #include <unordered_set>
 #include <utility>
@@ -59,8 +60,8 @@ bool resubmittable(const JobStatus status) {
 JobService::JobService(Database& database, Scheduler& scheduler, std::string image, std::function<std::int64_t()> clock)
     : database(database), scheduler(scheduler), image(std::move(image)), clock(std::move(clock)) {}
 
-void JobService::onCreated(std::function<void(std::int64_t job)> action) {
-    created = std::move(action);
+void JobService::onFilesChanged(std::function<void(std::int64_t job)> action) {
+    filesChanged = std::move(action);
 }
 
 void JobService::serve(RmlKit::Rpc::Server& server) {
@@ -82,6 +83,9 @@ void JobService::serve(RmlKit::Rpc::Server& server) {
     });
     server.on<Rendavia::resubmitJob>([this](const PersonCaller& caller, std::int64_t id) {
         return resubmitJob(caller, id);
+    });
+    server.on<Rendavia::addJobFiles>([this](const PersonCaller& caller, std::int64_t id, std::vector<FileEntry> files) {
+        return addJobFiles(caller, id, files);
     });
     server.on<Rendavia::userNames>([this](const PersonCaller& caller) {
         return userNames(caller);
@@ -120,8 +124,8 @@ Result<std::int64_t> JobService::createJob(const PersonCaller& caller, const std
         return std::unexpected(counted.error());
     if (auto committed = transaction.commit(); !committed)
         return std::unexpected(committed.error());
-    if (created)
-        created(id);
+    if (filesChanged)
+        filesChanged(id);
     scheduler.announceJob(id);
     return id;
 }
@@ -307,6 +311,50 @@ Result<void> JobService::resubmitJob(const PersonCaller& caller, const std::int6
         return reset;
     if (auto committed = transaction.commit(); !committed)
         return committed;
+    announce(id);
+    return {};
+}
+
+Result<void> JobService::addJobFiles(const PersonCaller& caller, const std::int64_t id, const std::vector<FileEntry>& files) {
+    const auto visible = visibleJob(caller, id);
+    if (!visible)
+        return std::unexpected(visible.error());
+    if (visible->status != JobStatus::NeedsFix)
+        return fail("bad-state", "Files are added only to a job that needs a fix.");
+    if (files.empty() || files.size() > maxAddedFiles)
+        return fail("bad-request", std::format("Add 1 to {} files at a time.", maxAddedFiles));
+    std::unordered_set<std::string_view> paths;
+    for (const FileEntry& file : files) {
+        if (!isProjectPath(file.path))
+            return fail("bad-path", "The path " + file.path + " is not a relative path inside the project.");
+        if (!isBlobHash(file.hash))
+            return fail("bad-hash", "A blob hash is 64 lowercase hex digits.");
+        if (!paths.insert(file.path).second)
+            return fail("bad-path", "The path " + file.path + " is in the list twice.");
+        const auto taken = Sql::exists(database, "SELECT 1 FROM job_files WHERE job = ? AND path = ?", id, std::string_view(file.path));
+        if (!taken)
+            return std::unexpected(taken.error());
+        if (*taken)
+            return fail("bad-path", "The job already has the file " + file.path + ".");
+    }
+    Sql::Transaction transaction(database);
+    if (auto begun = transaction.begin(); !begun)
+        return begun;
+    for (const FileEntry& file : files) {
+        if (auto counted = Sql::run(database, "UPDATE blobs SET refs = refs + 1 WHERE hash = ?1 AND NOT EXISTS (SELECT 1 FROM job_files WHERE job = ?2 AND hash = ?1)",
+                                    std::string_view(file.hash), id);
+            !counted)
+            return counted;
+        if (auto added = insertFile(id, file); !added)
+            return added;
+    }
+    if (auto reset = Sql::run(database, "UPDATE jobs SET status = ?, report = NULL, inspection_log = NULL WHERE id = ?", integer(JobStatus::Inspecting), id);
+        !reset)
+        return reset;
+    if (auto committed = transaction.commit(); !committed)
+        return committed;
+    if (filesChanged)
+        filesChanged(id);
     announce(id);
     return {};
 }

@@ -28,6 +28,7 @@ using RmlKit::UI::Dispatcher;
 
 constexpr std::size_t hashBufferSize = 1 << 20;
 constexpr std::size_t hashReportFiles = 16;
+constexpr std::size_t maxShownMissing = 50;
 constexpr std::array blendFilter{RmlKit::UI::FileFilter{"Blender file", "blend"}};
 
 Rml::String sizeText(const std::int64_t bytes) {
@@ -41,11 +42,6 @@ Rml::String sizeText(const std::int64_t bytes) {
     return unit == 0 ? std::format("{} B", bytes) : std::format("{:.1f} {}", value, units[unit]);
 }
 
-std::string genericUtf8(const std::filesystem::path& path) {
-    const std::u8string text = path.generic_u8string();
-    return {text.begin(), text.end()};
-}
-
 std::string toHex(const std::span<const std::uint8_t> bytes) {
     constexpr std::string_view digits = "0123456789abcdef";
     std::string hex;
@@ -57,31 +53,8 @@ std::string toHex(const std::span<const std::uint8_t> bytes) {
     return hex;
 }
 
-bool isBlend(const std::string_view path) {
-    return path.ends_with(".blend");
-}
-
 template <typename Cancelled>
-Result<std::vector<std::string>> listFiles(const std::filesystem::path& root, const Cancelled& cancelled) {
-    std::vector<std::string> paths;
-    std::error_code error;
-    std::filesystem::recursive_directory_iterator walk(root, error);
-    for (; !error && walk != std::filesystem::recursive_directory_iterator(); walk.increment(error)) {
-        if (cancelled())
-            return RmlKit::Core::cancelled();
-        std::error_code typeError;
-        if (walk->is_regular_file(typeError))
-            paths.push_back(genericUtf8(walk->path().lexically_relative(root)));
-    }
-    if (error)
-        return RmlKit::Core::fail("scan", std::format("The app cannot read the folder {}: {}.", RmlKit::Core::utf8(root), error.message()));
-    std::ranges::sort(paths);
-    return paths;
-}
-
-template <typename Cancelled>
-Result<FileEntry> hashFile(const std::filesystem::path& root, const std::string& relative, const std::span<std::uint8_t> buffer, const Cancelled& cancelled) {
-    const std::filesystem::path path = root / RmlKit::Core::pathFromUtf8(relative.c_str());
+Result<FileEntry> hashFile(const std::filesystem::path& path, const std::string& relative, const std::span<std::uint8_t> buffer, const Cancelled& cancelled) {
     const RmlKit::Rpc::BlobFile file = RmlKit::Rpc::openBlobFile(path, "rb");
     if (!file)
         return RmlKit::Core::fail("scan", std::format("The app cannot open {}.", relative));
@@ -110,13 +83,12 @@ Result<FileEntry> hashFile(const std::filesystem::path& root, const std::string&
 }
 
 template <typename Cancelled, typename Report>
-Result<std::vector<FileEntry>> hashFiles(const std::filesystem::path& root, const std::span<const std::string> paths, const Cancelled& cancelled,
-                                         const Report& report) {
+Result<std::vector<FileEntry>> hashFiles(const std::span<const LinkedFile> items, const Cancelled& cancelled, const Report& report) {
     const std::unique_ptr<std::uint8_t[]> buffer = std::make_unique<std::uint8_t[]>(hashBufferSize);
     std::vector<FileEntry> files;
-    files.reserve(paths.size());
-    for (const std::string& relative : paths) {
-        Result<FileEntry> file = hashFile(root, relative, {buffer.get(), hashBufferSize}, cancelled);
+    files.reserve(items.size());
+    for (const LinkedFile& item : items) {
+        Result<FileEntry> file = hashFile(item.local, item.path, {buffer.get(), hashBufferSize}, cancelled);
         if (!file)
             return std::unexpected(std::move(file.error()));
         files.push_back(std::move(*file));
@@ -128,25 +100,30 @@ Result<std::vector<FileEntry>> hashFiles(const std::filesystem::path& root, cons
 
 }
 
+
 UploadView::UploadView(const RmlKit::UI::Scope scope, SDL_Window* window, Created created)
-    : window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), blends(scope, "blends"),
-      title(scope, "uploadTitle"), text(scope, "uploadText"), progress(scope, "uploadProgress"), error(scope, "uploadError") {
+    : window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), title(scope, "uploadTitle"),
+      text(scope, "uploadText"), progress(scope, "uploadProgress"), error(scope, "uploadError"), missingFiles(scope, "missingFiles") {
     RmlKit::UI::Model& model = scope.getModel();
     model.on("pickBlend", [this] {
         pickBlend();
     });
-    model.on("pickFolder", [this] {
-        pickFolder();
-    });
     model.on("dropUpload", [this](Rml::Event& event) {
         open(RmlKit::Core::pathFromUtf8(event.GetParameter<Rml::String>("path", "").c_str()));
     });
-    model.on("chooseBlend", [this](const Rml::String& blend) {
-        if (step() == UploadStep::Picking)
-            choose(blend);
+    model.on("searchFolder", [this] {
+        pickSearchFolder();
     });
     model.on("resetUpload", [this] {
         reset();
+    });
+    client.on<jobChanged>([this](const JobSummary& changed) {
+        if (step() == UploadStep::Checking && changed.id == jobId && changed.status != JobStatus::Inspecting)
+            fetchJob();
+    });
+    client.onSession([this] {
+        if (step() == UploadStep::Checking)
+            fetchJob();
     });
 }
 
@@ -178,17 +155,21 @@ void UploadView::reset() {
     workStop.reset();
     alive = std::make_shared<bool>();
     upload.reset();
-    root.clear();
-    paths.clear();
+    blendFolder.clear();
     blendPath.clear();
+    searchFolders.clear();
+    items.clear();
     files.clear();
+    taken.clear();
+    missing.clear();
     queue.clear();
+    jobId = 0;
     step = UploadStep::Idle;
-    blends = {};
     title = "";
     text = "";
     progress = 0.0f;
     error = "";
+    missingFiles = {};
 }
 
 void UploadView::failed(const Rml::String& message) {
@@ -197,7 +178,7 @@ void UploadView::failed(const Rml::String& message) {
 }
 
 void UploadView::pickBlend() {
-    if (step() != UploadStep::Idle && step() != UploadStep::Picking)
+    if (step() != UploadStep::Idle)
         return;
     RmlKit::UI::FileDialog::openFile(window, blendFilter, {}, [this, token = std::weak_ptr(alive)](const std::filesystem::path& blend) {
         if (!token.expired() && !blend.empty())
@@ -205,71 +186,28 @@ void UploadView::pickBlend() {
     });
 }
 
-void UploadView::pickFolder() {
-    if (step() != UploadStep::Idle && step() != UploadStep::Picking)
-        return;
-    RmlKit::UI::FileDialog::openFolder(window, RmlKit::UI::FolderKind::Replays, {}, [this, token = std::weak_ptr(alive)](const std::filesystem::path& folder) {
-        if (!token.expired() && !folder.empty())
-            open(folder);
-    });
-}
-
 void UploadView::open(const std::filesystem::path& path) {
-    if (step() != UploadStep::Idle && step() != UploadStep::Picking)
+    if (step() != UploadStep::Idle)
         return;
     std::error_code statusError;
-    const bool folder = std::filesystem::is_directory(path, statusError);
-    if (!folder && path.extension() != ".blend") {
-        failed("Drop a .blend file or a project folder.");
+    if (path.extension() != ".blend" || !std::filesystem::is_regular_file(path, statusError)) {
+        failed("Drop a .blend file. The app finds the files that it uses.");
         return;
     }
     reset();
-    root = folder ? path : path.parent_path();
-    std::string blend = folder ? std::string{} : RmlKit::Core::utf8(path.filename());
-    step = UploadStep::Listing;
-    inBackground([this, from = root, blend = std::move(blend)](const auto& cancelled, const auto& post) {
-        post([this, result = listFiles(from, cancelled), blend]() mutable {
-            listed(std::move(result), blend);
-        });
-    });
+    blendFolder = path.parent_path();
+    blendPath = RmlKit::Core::utf8(path.filename());
+    items = {{.local = path, .path = blendPath}};
+    hashItems();
 }
 
-void UploadView::listed(Result<std::vector<std::string>> result, const std::string& blend) {
-    if (!result) {
-        failed(result.error().message);
-        return;
-    }
-    paths = std::move(*result);
-    if (!blend.empty()) {
-        choose(blend);
-        return;
-    }
-    std::vector<Rml::String> found = paths | std::views::filter(isBlend) | std::ranges::to<std::vector>();
-    if (found.empty()) {
-        failed("The folder has no .blend file.");
-        return;
-    }
-    if (found.size() == 1) {
-        choose(found.front());
-        return;
-    }
-    blends = std::move(found);
-    step = UploadStep::Picking;
-}
-
-void UploadView::choose(const std::string& blend) {
-    if (!std::ranges::binary_search(paths, blend)) {
-        failed(std::format("The folder has no file {}.", blend));
-        return;
-    }
-    blendPath = blend;
-    blends = {};
+void UploadView::hashItems() {
     step = UploadStep::Hashing;
     title = "Hashing";
-    text = std::format("0 of {} files", paths.size());
-    inBackground([this, from = root, list = std::move(paths)](const auto& cancelled, const auto& post) {
+    text = std::format("0 of {} files", items.size());
+    inBackground([this, list = items](const auto& cancelled, const auto& post) {
         const std::size_t total = list.size();
-        Result<std::vector<FileEntry>> result = hashFiles(from, list, cancelled, [&](const std::size_t done) {
+        Result<std::vector<FileEntry>> result = hashFiles(list, cancelled, [&](const std::size_t done) {
             post([this, done, total] {
                 text = std::format("{} of {} files", done, total);
             });
@@ -278,7 +216,6 @@ void UploadView::choose(const std::string& blend) {
             hashed(std::move(result));
         });
     });
-    paths.clear();
 }
 
 void UploadView::hashed(Result<std::vector<FileEntry>> result) {
@@ -294,18 +231,18 @@ void UploadView::hashed(Result<std::vector<FileEntry>> result) {
     std::vector<std::string> hashes = files | std::views::transform(&FileEntry::hash) | std::ranges::to<std::vector>();
     std::ranges::sort(hashes);
     hashes.erase(std::ranges::unique(hashes).begin(), hashes.end());
-    client.call<missingBlobs>({std::move(hashes)}, [this, token = std::weak_ptr(alive)](Result<std::vector<std::string>> missing) {
+    client.call<missingBlobs>({std::move(hashes)}, [this, token = std::weak_ptr(alive)](Result<std::vector<std::string>> needed) {
         if (token.expired())
             return;
-        if (!missing) {
-            failed(missing.error().message);
+        if (!needed) {
+            failed(needed.error().message);
             return;
         }
-        uploadMissing(*missing);
+        uploadMissing(*needed);
     });
 }
 
-void UploadView::uploadMissing(const std::vector<std::string>& missing) {
+void UploadView::uploadMissing(const std::vector<std::string>& needed) {
     std::unordered_map<std::string_view, std::size_t> fileOfHash;
     fileOfHash.reserve(files.size());
     for (std::size_t index = 0; index < files.size(); ++index)
@@ -314,7 +251,7 @@ void UploadView::uploadMissing(const std::vector<std::string>& missing) {
     queued = 0;
     queuedBytes = 0;
     doneBytes = 0;
-    for (const std::string& hash : missing) {
+    for (const std::string& hash : needed) {
         const auto found = fileOfHash.find(hash);
         if (found == fileOfHash.end()) {
             failed(std::format("The hub asked for the unknown blob {}.", hash));
@@ -329,13 +266,15 @@ void UploadView::uploadMissing(const std::vector<std::string>& missing) {
 void UploadView::uploadNext() {
     upload.reset();
     if (queued == queue.size()) {
-        create();
+        if (jobId == 0)
+            create();
+        else
+            addFiles();
         return;
     }
-    const FileEntry& file = files[queue[queued]];
     showUploadProgress(0);
     upload = std::make_unique<RmlKit::Rpc::BlobUpload>(
-        client, file.hash, root / RmlKit::Core::pathFromUtf8(file.path.c_str()),
+        client, files[queue[queued]].hash, items[queue[queued]].local,
         [this, token = std::weak_ptr(alive)](Result<void> result) {
             Dispatcher::postUi([this, token, result = std::move(result)]() mutable {
                 if (!token.expired())
@@ -352,7 +291,7 @@ void UploadView::uploaded(Result<void> result) {
     if (!upload)
         return;
     if (!result) {
-        failed(std::format("The upload of {} failed: {} Drop it again to resume.", files[queue[queued]].path, result.error().message));
+        failed(std::format("The upload of {} failed: {} Drop the file again to resume.", files[queue[queued]].path, result.error().message));
         return;
     }
     doneBytes += files[queue[queued]].size;
@@ -378,8 +317,90 @@ void UploadView::create() {
             failed(job.error().message);
             return;
         }
-        reset();
-        created(*job);
+        jobId = *job;
+        created(jobId);
+        check();
+    });
+}
+
+void UploadView::addFiles() {
+    step = UploadStep::Creating;
+    title = "Adding the linked files";
+    text = "";
+    client.call<addJobFiles>({jobId, files}, [this, token = std::weak_ptr(alive)](Result<RmlKit::Rpc::Done> added) {
+        if (token.expired())
+            return;
+        if (!added) {
+            failed(added.error().message);
+            return;
+        }
+        check();
+    });
+}
+
+//! A node inspects the job and names the files that the scene uses but the job does not have.
+void UploadView::check() {
+    for (const FileEntry& file : files)
+        taken.insert(file.path);
+    items.clear();
+    files.clear();
+    step = UploadStep::Checking;
+    title = "Checking the file";
+    text = "A render node looks for the files that the scene uses.";
+    fetchJob();
+}
+
+void UploadView::fetchJob() {
+    client.call<job>({jobId}, [this, token = std::weak_ptr(alive)](Result<JobDetail> detail) {
+        if (token.expired() || step() != UploadStep::Checking)
+            return;
+        if (!detail) {
+            failed(detail.error().message);
+            return;
+        }
+        if (detail->summary.status == JobStatus::Inspecting)
+            return;
+        if (detail->summary.status != JobStatus::NeedsFix) {
+            reset();
+            return;
+        }
+        missing = std::move(detail->report.missing);
+        search();
+    });
+}
+
+void UploadView::search() {
+    step = UploadStep::Searching;
+    title = "Looking for the linked files";
+    text = std::format("{} files are not in the job yet", missing.size());
+    inBackground([this, wanted = missing, folder = blendFolder, folders = searchFolders, used = taken](const auto& cancelled, const auto& post) {
+        std::vector<LinkedFile> found = findLinkedFiles(wanted, folder, folders, used, cancelled);
+        post([this, found = std::move(found)]() mutable {
+            searched(std::move(found));
+        });
+    });
+}
+
+void UploadView::searched(std::vector<LinkedFile> found) {
+    if (!found.empty()) {
+        items = std::move(found);
+        hashItems();
+        return;
+    }
+    step = UploadStep::Missing;
+    title = missing.size() == 1 ? "1 linked file is missing" : std::format("{} linked files are missing", missing.size());
+    text = "Choose a folder that holds them, or keep the job as it is.";
+    missingFiles = missing | std::views::transform(&MissingPath::path) | std::views::take(maxShownMissing) | std::ranges::to<std::vector<Rml::String>>();
+}
+
+void UploadView::pickSearchFolder() {
+    if (step() != UploadStep::Missing)
+        return;
+    RmlKit::UI::FileDialog::openFolder(window, RmlKit::UI::FolderKind::Replays, {}, [this, token = std::weak_ptr(alive)](const std::filesystem::path& folder) {
+        if (token.expired() || folder.empty() || step() != UploadStep::Missing)
+            return;
+        searchFolders.push_back(folder);
+        search();
     });
 }
 

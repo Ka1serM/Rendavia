@@ -143,6 +143,8 @@ inline constexpr RmlKit::Method<std::vector<std::string>(std::vector<std::string
 inline constexpr RmlKit::Method<std::int64_t(std::string name, std::vector<FileEntry> files, std::string blendPath, Renderers renderers,
                                              std::vector<std::string> chosenUsers)>
     createJob;
+//! Adds the linked files that the app found for a job that needs a fix, and the hub inspects the job again.
+inline constexpr RmlKit::Method<void(std::int64_t id, std::vector<FileEntry> files)> addJobFiles;
 
 inline constexpr RmlKit::Method<std::vector<JobSummary>()> myJobs;
 inline constexpr RmlKit::Method<JobDetail(std::int64_t id)> job;

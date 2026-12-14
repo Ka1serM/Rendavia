@@ -15,11 +15,13 @@ namespace Rendavia::Hub {
 class JobService final {
 public:
     static constexpr std::size_t maxNameLength = 200;
+    static constexpr std::size_t maxAddedFiles = 10000;
 
     JobService(Database& database, Scheduler& scheduler, std::string image, std::function<std::int64_t()> clock);
 
     void serve(RmlKit::Rpc::Server& server);
-    void onCreated(std::function<void(std::int64_t job)> action);
+    //! Runs after a job gets new files: when it is made and when the app adds its linked files.
+    void onFilesChanged(std::function<void(std::int64_t job)> action);
 
     Result<std::int64_t> createJob(const PersonCaller& caller, std::string_view name, const std::vector<FileEntry>& files, std::string_view blendPath,
                                    Renderers renderers, const std::vector<std::string>& chosenUsers);
@@ -28,6 +30,7 @@ public:
     Result<JobDetail> job(const PersonCaller& caller, std::int64_t id);
     Result<void> cancelJob(const PersonCaller& caller, std::int64_t id);
     Result<void> resubmitJob(const PersonCaller& caller, std::int64_t id);
+    Result<void> addJobFiles(const PersonCaller& caller, std::int64_t id, const std::vector<FileEntry>& files);
     Result<std::vector<std::string>> userNames(const PersonCaller& caller);
 
 private:
@@ -48,7 +51,7 @@ private:
     Scheduler& scheduler;
     std::string image;
     std::function<std::int64_t()> clock;
-    std::function<void(std::int64_t)> created;
+    std::function<void(std::int64_t)> filesChanged;
 };
 
 }

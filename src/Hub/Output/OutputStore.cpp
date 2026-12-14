@@ -433,6 +433,8 @@ Result<void> OutputStore::linkFiles(const std::int64_t jobId) {
         std::filesystem::remove_all(target, error);
     if (!error)
         std::filesystem::rename(partial, target, error);
+    if (!error)
+        std::filesystem::remove(dataFolder / "sources" / (job + ".zip"), error);
     if (error) {
         std::error_code ignored;
         std::filesystem::remove_all(partial, ignored);

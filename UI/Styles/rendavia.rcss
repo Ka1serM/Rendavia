@@ -7,7 +7,7 @@
     .job-drop { border-color: #ffffff29; }
     .job-drop.file-over { background-color: #141414; }
 }
-.upload-blends { max-height: 240dp; overflow-y: auto; }
+.upload-missing { max-height: 240dp; overflow-y: auto; }
 /*! A card with one form keeps its width on a desktop and shrinks to fit a phone. */
 .form-card { width: 360dp; max-width: 100%; box-sizing: border-box; }
 /*! A job row has more than one line, so it is as tall as its text. */

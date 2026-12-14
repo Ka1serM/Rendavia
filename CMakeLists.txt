@@ -44,7 +44,7 @@ set_code_options(RendaviaServer)
 target_link_libraries(RendaviaServer PRIVATE RendaviaHubCore)
 
 file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS Tests/*.cpp)
-add_executable(RendaviaTests ${test_sources} src/App/Node/Progress.cpp src/App/Node/Workspace.cpp)
+add_executable(RendaviaTests ${test_sources} src/App/Node/Progress.cpp src/App/Node/Workspace.cpp src/App/Views/LinkedFiles.cpp)
 set_code_options(RendaviaTests)
 target_link_libraries(RendaviaTests PRIVATE RendaviaHubCore RendaviaPodman doctest::doctest)
 target_compile_definitions(RendaviaTests PRIVATE DOCTEST_CONFIG_NO_EXCEPTIONS)
