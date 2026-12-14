@@ -48,6 +48,17 @@ def find(files, path, sequence):
     return None
 
 
+#! Finds a bundled asset file of any Blender install, such as the node essentials, in the datafiles of the Blender that renders.
+def bundled(path):
+    names = parts(path)
+    lowered = [part.lower() for part in names]
+    for start in range(len(lowered) - 1):
+        if lowered[start] == "datafiles" and lowered[start + 1] == "assets":
+            found = os.path.join(bpy.utils.system_resource("DATAFILES"), "assets", *names[start + 2:])
+            return found if os.path.isfile(found) else None
+    return None
+
+
 def lookup_path(block):
     path = block.filepath
     if isinstance(block, bpy.types.Image) and block.source == "TILED" and block.tiles:
@@ -63,6 +74,13 @@ def repair():
                 continue
             path, tile = lookup_path(block)
             if os.path.exists(bpy.path.abspath(path, library=block.library)):
+                continue
+            found = bundled(path)
+            if found:
+                print(f"Rendavia: {block.filepath} is {found} of this Blender", flush=True)
+                block.filepath = found
+                if isinstance(block, bpy.types.Library):
+                    block.reload()
                 continue
             if files is None:
                 files = project_files()
