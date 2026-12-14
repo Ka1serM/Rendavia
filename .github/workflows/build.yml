@@ -80,6 +80,7 @@ jobs:
             mkdir "$RUNNER_TEMP/downloads"
             gh release download "$NOORRAY_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$NOORRAY_ZIP" --dir "$RUNNER_TEMP/downloads"
             gh release download "$BLENDER_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$BLENDER_TAR" --dir "$RUNNER_TEMP/downloads"
+            curl -fsSL -o "$RUNNER_TEMP/downloads/libnvidia-ngx-dlssd.so.310.9.16" https://github.com/NVIDIA/DLSS/raw/v310.9.16/lib/Linux_x86_64/rel/libnvidia-ngx-dlssd.so.310.9.16
             docker build --build-context "downloads=$RUNNER_TEMP/downloads" --build-arg "NOORRAY_ZIP=$NOORRAY_ZIP" -t "$IMAGE" -f RenderImage/Containerfile RenderImage
             docker push "$IMAGE"
           fi

@@ -118,6 +118,9 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
     model.on("downloadOutput", [this](const Rml::String& file) {
         save(selected(), file, file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1));
     });
+    model.on("downloadSource", [this] {
+        save(selected(), "/sources", std::format("{} files.zip", detail().data.summary.name));
+    });
     model.on("acceptPcOffer", [this](const std::int64_t nodeId, const std::int64_t jobId) {
         accepting.run(nodeId, jobId);
     });

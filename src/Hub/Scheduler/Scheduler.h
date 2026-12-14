@@ -49,7 +49,7 @@ public:
     Result<void> acceptJobOn(const PersonCaller& caller, std::int64_t nodeId, std::int64_t jobId);
     Result<void> declineJobOn(const PersonCaller& caller, std::int64_t nodeId, std::int64_t jobId);
     Result<std::optional<Lease>> nextTask(const NodeCaller& caller);
-    Result<void> heartbeat(const NodeCaller& caller, std::int64_t taskId);
+    Result<void> heartbeat(const NodeCaller& caller, std::int64_t taskId, std::int32_t frame);
     Result<void> finishTask(const NodeCaller& caller, std::int64_t taskId);
     Result<void> failTask(const NodeCaller& caller, std::int64_t taskId, std::string_view log);
     Result<std::optional<Inspection>> nextInspection(const NodeCaller& caller);
@@ -85,6 +85,9 @@ private:
         TaskStatus status = TaskStatus::Queued;
         std::int32_t attempts = 0;
         JobStatus jobStatus = JobStatus::Waiting;
+        std::int32_t frameStart = 0;
+        std::int32_t frameEnd = 0;
+        std::optional<std::int32_t> frame;
     };
     //! A node of zero holds no lease; the attempts count the failed inspections of the job.
     struct InspectionLease {

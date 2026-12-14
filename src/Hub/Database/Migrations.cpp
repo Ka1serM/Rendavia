@@ -5,7 +5,7 @@
 namespace Rendavia::Hub {
 
 namespace {
-constexpr std::array<std::string_view, 3> steps{
+constexpr std::array<std::string_view, 4> steps{
     R"sql(
 CREATE TABLE users (name TEXT PRIMARY KEY, hash TEXT NOT NULL, role INTEGER NOT NULL, must_change INTEGER NOT NULL, disabled INTEGER NOT NULL);
 CREATE TABLE sessions (key TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name), expires INTEGER NOT NULL);
@@ -26,6 +26,9 @@ ALTER TABLE sessions ADD COLUMN role INTEGER NOT NULL DEFAULT 0;
 )sql",
     R"sql(
 ALTER TABLE jobs ADD COLUMN inspection_log TEXT;
+)sql",
+    R"sql(
+ALTER TABLE tasks ADD COLUMN frame INTEGER;
 )sql",
 };
 }

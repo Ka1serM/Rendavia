@@ -55,6 +55,7 @@ private:
     Result<OutputKey> leasedOutput(std::int64_t nodeId, std::string_view key);
     std::string sign(std::string_view payload) const;
     Result<void> writeZip(std::int64_t jobId, const std::stop_token& stop);
+    Result<RmlKit::Rpc::Download> sourceZip(std::int64_t jobId);
     void finishPacking(std::int64_t jobId, JobStatus status);
     void work(const std::stop_token& stop);
 

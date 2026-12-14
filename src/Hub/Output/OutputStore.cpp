@@ -120,6 +120,9 @@ struct ZipDiscard {
     void operator()(zip_t* archive) const { zip_discard(archive); }
 };
 
+//! An output path never starts with a slash, so this file name of a link means the uploaded files of the job.
+constexpr std::string_view sourceFile = "/sources";
+
 Result<void> zipFailure(zip_t* archive) {
     return fail("zip", zip_strerror(archive));
 }
@@ -239,11 +242,23 @@ Result<std::string> OutputStore::downloadLink(const PersonCaller& caller, const 
     const auto found = job->step();
     if (!found)
         return std::unexpected(found.error());
-    if (!*found || (caller.role != Role::Admin && job->text(0) != caller.user))
+    if (!*found)
         return fail("not-found", "There is no such job.");
+    if (caller.role != Role::Admin && job->text(0) != caller.user) {
+        //! The owner of a node that accepted or rendered a job gets its uploaded files, to find out why a render fails.
+        const auto helper = file == sourceFile ? exists(database,
+                                                        "SELECT 1 FROM nodes n WHERE n.owner = ?1 AND (EXISTS (SELECT 1 FROM job_accepts a WHERE a.job = ?2 AND a.node = n.id) "
+                                                        "OR EXISTS (SELECT 1 FROM tasks t WHERE t.job = ?2 AND t.node = n.id))",
+                                                        std::string_view(caller.user), jobId)
+                                               : Result<bool>(false);
+        if (!helper)
+            return std::unexpected(helper.error());
+        if (!*helper)
+            return fail("not-found", "There is no such job.");
+    }
     if (file.empty() && job->integer(1) != integer(JobStatus::Done))
         return fail("not-ready", "The zip of this job is not ready.");
-    if (!file.empty()) {
+    if (!file.empty() && file != sourceFile) {
         const auto output = exists(database, "SELECT 1 FROM outputs WHERE job = ? AND path = ?", jobId, file);
         if (!output)
             return std::unexpected(output.error());
@@ -270,6 +285,8 @@ Result<RmlKit::Rpc::Download> OutputStore::download(const std::string_view token
     if (*expiry < clock())
         return fail("expired", "The link expired.");
     const std::string file = payload->substr(first + 1, last - first - 1);
+    if (file == sourceFile)
+        return sourceZip(*jobId);
     const std::scoped_lock lock(databaseMutex);
     auto job = query(database, "SELECT name, status FROM jobs WHERE id = ?", *jobId);
     if (!job)
@@ -293,6 +310,67 @@ Result<RmlKit::Rpc::Download> OutputStore::download(const std::string_view token
     return RmlKit::Rpc::Download{.file = dataFolder / "outputs" / std::to_string(*jobId) / path, .fileName = RmlKit::Core::utf8(path.filename())};
 }
 
+//! The uploaded files of a job never change, so the zip is made on the first download and kept.
+Result<RmlKit::Rpc::Download> OutputStore::sourceZip(const std::int64_t jobId) {
+    std::string name;
+    std::vector<std::pair<std::string, std::string>> files;
+    {
+        const std::scoped_lock lock(databaseMutex);
+        auto job = query(database, "SELECT name FROM jobs WHERE id = ?", jobId);
+        if (!job)
+            return std::unexpected(job.error());
+        const auto found = job->step();
+        if (!found)
+            return std::unexpected(found.error());
+        if (!*found)
+            return fail("not-found", "There is no such job.");
+        name = job->text(0);
+        auto rows = query(database, "SELECT path, hash FROM job_files WHERE job = ? ORDER BY path", jobId);
+        if (!rows)
+            return std::unexpected(rows.error());
+        while (true) {
+            const auto row = rows->step();
+            if (!row)
+                return std::unexpected(row.error());
+            if (!*row)
+                break;
+            files.emplace_back(rows->text(0), rows->text(1));
+        }
+    }
+    const std::filesystem::path folder = dataFolder / "sources";
+    const std::filesystem::path target = folder / (std::to_string(jobId) + ".zip");
+    const RmlKit::Rpc::Download download{.file = target, .fileName = name + " files.zip"};
+    std::error_code error;
+    if (std::filesystem::is_regular_file(target, error))
+        return download;
+    std::filesystem::create_directories(folder, error);
+    const std::filesystem::path partial = folder / (std::to_string(jobId) + "." + std::to_string(clock()) + ".part");
+    int code = 0;
+    std::unique_ptr<zip_t, ZipDiscard> archive(zip_open(RmlKit::Core::utf8(partial).c_str(), ZIP_CREATE | ZIP_TRUNCATE, &code));
+    if (!archive)
+        return fail("zip", "The zip cannot be made, libzip error " + std::to_string(code) + ".");
+    for (const auto& [path, hash] : files) {
+        const std::filesystem::path blob = dataFolder / "blobs" / hash.substr(0, 2) / hash;
+        zip_source_t* source = zip_source_file(archive.get(), RmlKit::Core::utf8(blob).c_str(), 0, ZIP_LENGTH_TO_END);
+        if (!source)
+            return std::unexpected(zipFailure(archive.get()).error());
+        const zip_int64_t index = zip_file_add(archive.get(), path.c_str(), source, ZIP_FL_ENC_UTF_8);
+        if (index < 0) {
+            zip_source_free(source);
+            return std::unexpected(zipFailure(archive.get()).error());
+        }
+        if (zip_set_file_compression(archive.get(), static_cast<zip_uint64_t>(index), ZIP_CM_STORE, 0) != 0)
+            return std::unexpected(zipFailure(archive.get()).error());
+    }
+    if (zip_close(archive.get()) != 0)
+        return std::unexpected(zipFailure(archive.get()).error());
+    static_cast<void>(archive.release());
+    std::filesystem::rename(partial, target, error);
+    if (error)
+        return fail("io", "The zip cannot be moved: " + error.message());
+    return download;
+}
+
 void OutputStore::pack(const std::int64_t jobId) {
     {
         const std::scoped_lock lock(queueMutex);
@@ -305,7 +383,7 @@ Result<void> OutputStore::removeJob(const std::int64_t jobId) {
     const std::string job = std::to_string(jobId);
     const std::filesystem::path zips = dataFolder / "zips";
     for (const std::filesystem::path& path :
-         {dataFolder / "outputs" / job, dataFolder / "output-parts" / job, zips / (job + ".zip"), zips / (job + ".zip.part")}) {
+         {dataFolder / "outputs" / job, dataFolder / "output-parts" / job, zips / (job + ".zip"), zips / (job + ".zip.part"), dataFolder / "sources" / (job + ".zip")}) {
         std::error_code error;
         std::filesystem::remove_all(path, error);
         if (error)

@@ -64,7 +64,7 @@ struct Fixture {
                                 "INSERT INTO nodes VALUES (1, 'bob', 'pc', 'k1', 'RTX', 1, 1, 0, 0, 0), (2, 'eve', 'pc', 'k2', 'RTX', 1, 1, 0, 0, 0);"
                                 "INSERT INTO jobs (id, owner, name, status, blend_path, image_digest, renderers, created) "
                                 "VALUES (7, 'bob', 'scene', 3, 'a.blend', 'x', 0, 1);"
-                                "INSERT INTO tasks VALUES (1, 7, 1, 2, 1, 1, 1100, 1, NULL);"));
+                                "INSERT INTO tasks VALUES (1, 7, 1, 2, 1, 1, 1100, 1, NULL, NULL);"));
         ensure(outputs.open(databasePath, folder / "key"));
     }
 
@@ -172,4 +172,29 @@ TEST_CASE("packing writes a store-mode zip and sets the job to done") {
     const auto download = fixture.outputs.download(url->substr(std::string_view("https://hub/files/").size()));
     ensure(download);
     CHECK(download->fileName == "scene.zip");
+}
+
+TEST_CASE("the uploaded files are for the owner, an admin and the owner of an accepting node") {
+    Fixture fixture;
+    const std::string hash = std::string(64, 'a');
+    writeFile(fixture.folder / "blobs" / hash.substr(0, 2) / hash, "blend");
+    ensure(fixture.database.execute("INSERT INTO blobs VALUES ('" + hash + "', 5, 1);"
+                                    "INSERT INTO job_files VALUES (7, 'a.blend', '" + hash + "', 0), (7, 'tex/b.png', '" + hash + "', 0);"));
+    CHECK(fixture.link("eve", "/sources") == "not-found");
+    CHECK(fixture.link("ada", "/sources").starts_with("https://hub/files/"));
+    ensure(fixture.database.execute("INSERT INTO job_accepts VALUES (7, 2);"));
+    const std::string url = fixture.link("eve", "/sources");
+    ensure(url.starts_with("https://hub/files/"));
+    const auto download = fixture.outputs.download(url.substr(std::string_view("https://hub/files/").size()));
+    ensure(download);
+    CHECK(download->fileName == "scene files.zip");
+    int error = 0;
+    zip_t* archive = zip_open(download->file.string().c_str(), ZIP_RDONLY, &error);
+    ensure(archive != nullptr);
+    CHECK(zip_get_num_entries(archive, 0) == 2);
+    zip_stat_t stat;
+    zip_stat_init(&stat);
+    ensure(zip_stat(archive, "tex/b.png", 0, &stat) == 0);
+    CHECK(stat.size == 5);
+    zip_close(archive);
 }

@@ -117,8 +117,8 @@ void Scheduler::serve() {
     server.on<Rendavia::nextTask>([this](const NodeCaller& caller) {
         return nextTask(caller);
     });
-    server.on<Rendavia::heartbeat>([this](const NodeCaller& caller, std::int64_t taskId, std::int32_t, float) {
-        return heartbeat(caller, taskId);
+    server.on<Rendavia::heartbeat>([this](const NodeCaller& caller, std::int64_t taskId, std::int32_t frame, float) {
+        return heartbeat(caller, taskId, frame);
     });
     server.on<Rendavia::finishTask>([this](const NodeCaller& caller, std::int64_t taskId) {
         return finishTask(caller, taskId);
@@ -502,7 +502,7 @@ Result<std::optional<Lease>> Scheduler::lease(const std::int64_t node, const Can
     if (!files)
         return std::unexpected(files.error());
     granted.files = std::move(*files);
-    if (auto leased = run("UPDATE tasks SET status = ?, node = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?", integer(TaskStatus::Leased), node,
+    if (auto leased = run("UPDATE tasks SET status = ?, node = ?, lease_until = ?, attempts = attempts + 1, frame = NULL WHERE id = ?", integer(TaskStatus::Leased), node,
                           clock() + leaseSeconds, granted.taskId);
         !leased)
         return std::unexpected(leased.error());
@@ -590,7 +590,9 @@ Result<std::optional<Lease>> Scheduler::nextTask(const NodeCaller& caller) {
 }
 
 Result<Scheduler::Task> Scheduler::leasedTask(const std::int64_t node, const std::int64_t taskId) {
-    auto row = query("SELECT t.job, t.node, t.status, t.attempts, j.status FROM tasks t JOIN jobs j ON j.id = t.job WHERE t.id = ?", taskId);
+    auto row = query("SELECT t.job, t.node, t.status, t.attempts, j.status, t.frame_start, t.frame_end, t.frame FROM tasks t JOIN jobs j ON j.id = t.job "
+                     "WHERE t.id = ?",
+                     taskId);
     if (!row)
         return std::unexpected(row.error());
     const auto found = row->step();
@@ -605,17 +607,27 @@ Result<Scheduler::Task> Scheduler::leasedTask(const std::int64_t node, const std
                 .node = node,
                 .status = TaskStatus::Leased,
                 .attempts = static_cast<std::int32_t>(row->integer(3)),
-                .jobStatus = JobStatus::Rendering};
+                .jobStatus = JobStatus::Rendering,
+                .frameStart = static_cast<std::int32_t>(row->integer(5)),
+                .frameEnd = static_cast<std::int32_t>(row->integer(6)),
+                .frame = row->isNull(7) ? std::nullopt : std::optional(static_cast<std::int32_t>(row->integer(7)))};
 }
 
-Result<void> Scheduler::heartbeat(const NodeCaller& caller, const std::int64_t taskId) {
+Result<void> Scheduler::heartbeat(const NodeCaller& caller, const std::int64_t taskId, const std::int32_t frame) {
     const auto node = callerNode(caller);
     if (!node)
         return std::unexpected(node.error());
     const auto task = leasedTask(*node, taskId);
     if (!task)
         return std::unexpected(task.error());
-    return run("UPDATE tasks SET lease_until = ? WHERE id = ?", clock() + leaseSeconds, taskId);
+    //! The node sends the frame that Blender renders now, so the frames before it in the task are done.
+    const std::optional<std::int32_t> rendering =
+        frame >= task->frameStart && frame <= task->frameEnd ? std::optional(frame) : task->frame;
+    if (auto renewed = run("UPDATE tasks SET lease_until = ?, frame = ? WHERE id = ?", clock() + leaseSeconds, rendering, taskId); !renewed)
+        return renewed;
+    if (rendering != task->frame)
+        announceJob(task->job);
+    return {};
 }
 
 Result<void> Scheduler::finishTask(const NodeCaller& caller, const std::int64_t taskId) {
@@ -859,6 +871,13 @@ Result<JobSummary> Scheduler::summary(const std::int64_t jobId) {
     if (auto row = done->step(); !row)
         return std::unexpected(row.error());
     result.framesDone = static_cast<std::int32_t>(done->integer(0));
+    auto partial = query("SELECT COALESCE(SUM((frame - frame_start) / ?1), 0) FROM tasks WHERE job = ?2 AND status = ?3 AND frame IS NOT NULL",
+                         inspected->frameStep, jobId, integer(TaskStatus::Leased));
+    if (!partial)
+        return std::unexpected(partial.error());
+    if (auto row = partial->step(); !row)
+        return std::unexpected(row.error());
+    result.framesDone += static_cast<std::int32_t>(partial->integer(0));
     return result;
 }
 

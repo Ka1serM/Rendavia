@@ -106,8 +106,11 @@ void RenderTask::start() {
 }
 
 void RenderTask::tick(std::chrono::steady_clock::time_point now) {
-    if (reported || now < nextHeartbeat)
+    //! A new frame sends a heartbeat at once, so the job page counts the frames while Blender renders.
+    const std::int32_t frame = run->frame.load();
+    if (reported || (now < nextHeartbeat && frame == sentFrame))
         return;
+    sentFrame = frame;
     nextHeartbeat = now + heartbeatInterval(lease.leaseSeconds);
     client.call<Rendavia::heartbeat>({lease.taskId, run->frame.load(), run->fraction.load()}, [weak = std::weak_ptr(self)](Result<Done> result) {
         if (result)

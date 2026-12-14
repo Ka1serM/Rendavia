@@ -11,6 +11,7 @@
                     <btn variant="secondary" data-if="currentJob.active" data-attrif-disabled="cancelling.pending" data-event-click="cancelJob()">Cancel job</btn>
                     <btn variant="primary" icon="refresh-cw" data-if="currentJob.status == 'Needs a fix' || currentJob.status == 'Failed' || currentJob.status == 'Cancelled'" data-attrif-disabled="resubmitting.pending" data-event-click="resubmitJob()">Retry</btn>
                     <btn variant="secondary" icon="refresh-cw" data-if="currentJob.status == 'Done'" data-attrif-disabled="resubmitting.pending" data-event-click="resubmitJob()">Render again</btn>
+                    <btn variant="secondary" icon="folder" data-attrif-disabled="linking.pending" data-event-click="downloadSource()">Download files</btn>
                     <btn variant="primary" icon="download" data-if="currentJob.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadOutput('')">Download zip</btn>
                 </div>
             </div>

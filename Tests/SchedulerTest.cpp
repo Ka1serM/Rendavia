@@ -374,6 +374,22 @@ TEST_CASE("a job renders, then packs when every task is done") {
     CHECK(summary->framesTotal == 2);
 }
 
+TEST_CASE("a heartbeat with the rendering frame counts the frames before it as done") {
+    Fixture hub;
+    const Node node = hub.node("bob", 1);
+    const std::int64_t job = hub.job("bob", Renderers::AdminOnly, frames(1, 10));
+    const auto lease = *hub.scheduler.nextTask(node.caller());
+    ensure(lease);
+    CHECK(lease->frameEnd == 10);
+    CHECK(hub.scheduler.summary(job)->framesDone == 0);
+    ensure(hub.scheduler.heartbeat(node.caller(), lease->taskId, 4));
+    CHECK(hub.scheduler.summary(job)->framesDone == 3);
+    ensure(hub.scheduler.heartbeat(node.caller(), lease->taskId, 99));
+    CHECK(hub.scheduler.summary(job)->framesDone == 3);
+    ensure(hub.scheduler.finishTask(node.caller(), lease->taskId));
+    CHECK(hub.scheduler.summary(job)->framesDone == 10);
+}
+
 TEST_CASE("a heartbeat keeps the lease and an expired lease goes back to the queue") {
     Fixture hub;
     const Node node = hub.node("bob", 1);
@@ -383,7 +399,7 @@ TEST_CASE("a heartbeat keeps the lease and an expired lease goes back to the que
     ensure(lease);
 
     hub.now += Scheduler::leaseSeconds - 1;
-    ensure(hub.scheduler.heartbeat(node.caller(), lease->taskId));
+    ensure(hub.scheduler.heartbeat(node.caller(), lease->taskId, 1));
     hub.now += Scheduler::leaseSeconds - 1;
     ensure(hub.scheduler.expireLeases());
     CHECK(hub.integer("SELECT status FROM tasks") == static_cast<int>(TaskStatus::Leased));
@@ -392,7 +408,7 @@ TEST_CASE("a heartbeat keeps the lease and an expired lease goes back to the que
     ensure(hub.scheduler.expireLeases());
     CHECK(hub.integer("SELECT status FROM tasks") == static_cast<int>(TaskStatus::Queued));
     CHECK(hub.integer("SELECT node IS NULL FROM tasks") == 1);
-    CHECK(hub.scheduler.heartbeat(node.caller(), lease->taskId).error().code == "lease-lost");
+    CHECK(hub.scheduler.heartbeat(node.caller(), lease->taskId, 1).error().code == "lease-lost");
 }
 
 TEST_CASE("a task fails the job after three attempts") {
@@ -423,7 +439,7 @@ TEST_CASE("a cancelled job stops its leases") {
     const auto lease = *hub.scheduler.nextTask(node.caller());
     ensure(lease);
     ensure(hub.database.execute("UPDATE jobs SET status = " + std::to_string(static_cast<int>(JobStatus::Cancelled))));
-    CHECK(hub.scheduler.heartbeat(node.caller(), lease->taskId).error().code == "job-stopped");
+    CHECK(hub.scheduler.heartbeat(node.caller(), lease->taskId, 1).error().code == "job-stopped");
 }
 
 TEST_CASE("the admin sees each node with its capabilities and whether it is online") {

@@ -82,6 +82,7 @@ private:
     std::optional<RmlKit::Core::Error> problem;
     std::string log;
     std::chrono::steady_clock::time_point nextHeartbeat;
+    std::int32_t sentFrame = 0;
     bool filling = false;
     bool rendering = false;
     bool leaseLost = false;
