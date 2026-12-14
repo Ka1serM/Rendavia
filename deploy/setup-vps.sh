@@ -32,6 +32,10 @@ systemctl enable --now rendavia-server-update.path
 
 bash /home/marcel/srv/cloudflared/setup-deploy.sh
 install -d -m 2775 -o deploy -g srv /home/marcel/srv/web/apps/rendavia/site /home/marcel/srv/web/apps/rendavia/server
+#! systemd cannot watch web content, so the path unit would miss the uploads of the server.
+server_label='/home/[^/]+/srv/web/apps/rendavia/server(/.*)?'
+semanage fcontext -l -C | grep -qF "$server_label" || semanage fcontext -a -t var_lib_t "$server_label"
+restorecon -R /home/marcel/srv/web/apps/rendavia/server
 
 conf=/home/marcel/srv/nginx.conf
 if ! grep -q "server_name rendavia.marcelk.dev;" "$conf"; then
