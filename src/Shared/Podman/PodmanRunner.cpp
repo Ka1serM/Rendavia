@@ -94,13 +94,14 @@ std::string blendStem(std::string_view blendPath) {
     return std::string(name.substr(0, name.rfind(".blend")));
 }
 
-//! The container keeps its SELinux label, gets no swap, no pull, no core files and a /tmp that runs no programs.
+//! The container keeps its SELinux label, gets no swap, no pull, no core files and a /tmp that runs no programs; it replaces a container of a node that crashed.
 std::vector<std::string> containerArguments(std::string_view containerName, std::uint32_t memoryMegabytes) {
     const std::string memory = std::to_string(memoryMegabytes) + "m";
     return {"run",
             "--name",
             std::string(containerName),
             "--rm",
+            "--replace",
             "--pull=never",
             "--network=none",
             "--read-only",

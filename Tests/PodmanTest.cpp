@@ -39,6 +39,7 @@ TEST_CASE("render arguments follow the render image contract") {
                                             "--name",
                                             "task-7",
                                             "--rm",
+                                            "--replace",
                                             "--pull=never",
                                             "--network=none",
                                             "--read-only",

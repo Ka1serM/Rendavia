@@ -8,10 +8,6 @@
     .job-drop.file-over { background-color: #141414; }
 }
 .upload-blends { max-height: 240dp; overflow-y: auto; }
-/*! A soft Blender orange glow lies in the top right corner of the app. */
-body { decorator: radial-gradient(circle farthest-corner at 100% 0%, #f5792a2e, #f5792a0a 35%, #f5792a00 65%); }
-/*! The title bar lets the glow show through. */
-.title-bar { background-color: transparent; }
 /*! A card with one form keeps its width on a desktop and shrinks to fit a phone. */
 .form-card { width: 360dp; max-width: 100%; box-sizing: border-box; }
 /*! A job row has more than one line, so it is as tall as its text. */
