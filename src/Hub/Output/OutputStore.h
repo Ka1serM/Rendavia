@@ -50,6 +50,7 @@ private:
     struct OutputKey {
         std::int64_t job = 0;
         std::string path;
+        std::string lease;
     };
 
     Result<OutputKey> leasedOutput(std::int64_t nodeId, std::string_view key);
@@ -62,6 +63,7 @@ private:
     RmlKit::Rpc::Server& server;
     Scheduler& scheduler;
     std::filesystem::path dataFolder;
+    std::int64_t clockStart = 0;
     std::string origin;
     std::function<std::int64_t()> clock;
     std::array<std::uint8_t, 64> key{};

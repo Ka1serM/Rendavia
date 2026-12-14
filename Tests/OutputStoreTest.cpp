@@ -198,3 +198,11 @@ TEST_CASE("the uploaded files are for the owner, an admin and the owner of an ac
     CHECK(stat.size == 5);
     zip_close(archive);
 }
+
+TEST_CASE("the partial file of an output is in a folder of its lease") {
+    Fixture fixture;
+    const auto first = fixture.outputs.uploadTarget(1, "job/7/a.png", 3);
+    ensure(first);
+    CHECK(*fixture.outputs.uploadTarget(1, "job/7/a.png", 3) == *first);
+    CHECK(*first == fixture.folder / "output-parts/7/1000-1-0/a.png");
+}

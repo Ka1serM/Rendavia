@@ -506,6 +506,10 @@ Result<std::optional<Lease>> Scheduler::lease(const std::int64_t node, const Can
                           clock() + leaseSeconds, granted.taskId);
         !leased)
         return std::unexpected(leased.error());
+    {
+        const std::scoped_lock lock(leaseNumberMutex);
+        leaseNumbers[granted.taskId] = ++lastLeaseNumber;
+    }
     if (!starts)
         return granted;
     if (auto started = setJobStatus(job, JobStatus::Rendering); !started)
@@ -587,6 +591,12 @@ Result<std::optional<Lease>> Scheduler::nextTask(const NodeCaller& caller) {
             return granted;
     }
     return std::nullopt;
+}
+
+std::int64_t Scheduler::leaseNumber(const std::int64_t taskId) {
+    const std::scoped_lock lock(leaseNumberMutex);
+    const auto found = leaseNumbers.find(taskId);
+    return found == leaseNumbers.end() ? 0 : found->second;
 }
 
 Result<Scheduler::Task> Scheduler::leasedTask(const std::int64_t node, const std::int64_t taskId) {

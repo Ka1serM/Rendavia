@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,6 +58,8 @@ public:
     Result<void> finishInspection(const NodeCaller& caller, std::int64_t jobId, std::string_view report);
     Result<void> failInspection(const NodeCaller& caller, std::int64_t jobId, std::string_view log);
     Result<bool> needsBlob(std::int64_t node, std::string_view owner, std::string_view hash);
+    //! The number of the current lease of a task in this hub run, or 0 for a lease from before the start.
+    std::int64_t leaseNumber(std::int64_t taskId);
 
     Result<std::vector<NodeInfo>> nodes(const AdminCaller& caller);
     Result<void> setNodeState(const AdminCaller& caller, std::int64_t id, NodeState state);
@@ -129,6 +132,9 @@ private:
     std::unordered_map<std::int64_t, Challenge> challenges;
     //! The leases are not stored, so after a restart every job that waits for inspection is free again.
     std::unordered_map<std::int64_t, InspectionLease> inspections;
+    std::mutex leaseNumberMutex;
+    std::unordered_map<std::int64_t, std::int64_t> leaseNumbers;
+    std::int64_t lastLeaseNumber = 0;
 };
 
 }

@@ -323,6 +323,15 @@ TEST_CASE("accept and decline change the offers and the leases") {
     ensure(*lease);
     CHECK((*lease)->jobId == second);
     CHECK(hub.scheduler.declineJob(node.caller(), 99).error().code == "not-found");
+
+    const std::int64_t number = hub.scheduler.leaseNumber((*lease)->taskId);
+    CHECK(number > 0);
+    CHECK(hub.scheduler.leaseNumber(999) == 0);
+    ensure(hub.scheduler.failTask(node.caller(), (*lease)->taskId, "crash"));
+    const auto again = hub.scheduler.nextTask(node.caller());
+    ensure(*again);
+    CHECK((*again)->taskId == (*lease)->taskId);
+    CHECK(hub.scheduler.leaseNumber((*again)->taskId) > number);
 }
 
 TEST_CASE("an image sequence splits into chunks of frames per approved node, at most 25") {

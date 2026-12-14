@@ -136,6 +136,7 @@ OutputStore::OutputStore(RmlKit::Rpc::Server& server, Scheduler& scheduler, std:
 OutputStore::~OutputStore() = default;
 
 Result<void> OutputStore::open(const std::string& databasePath, const std::filesystem::path& keyFile) {
+    clockStart = clock();
     std::ifstream file(keyFile, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     if (!file.is_open() || text.size() < 32 || text.size() > key.size())
@@ -188,13 +189,17 @@ Result<OutputStore::OutputKey> OutputStore::leasedOutput(const std::int64_t node
     if (slash == std::string_view::npos || !job || !isRelativePath(rest.substr(slash + 1)))
         return fail("bad-key", "An output key is job/<job id>/<relative path>.");
     const std::scoped_lock lock(databaseMutex);
-    const auto leased = exists(database, "SELECT 1 FROM tasks WHERE job = ? AND node = ? AND status = ? AND lease_until >= ?", *job, nodeId,
-                               integer(TaskStatus::Leased), clock());
+    auto leased = query(database, "SELECT id FROM tasks WHERE job = ? AND node = ? AND status = ? AND lease_until >= ? ORDER BY id LIMIT 1", *job,
+                        nodeId, integer(TaskStatus::Leased), clock());
     if (!leased)
         return std::unexpected(leased.error());
-    if (!*leased)
+    const auto found = leased->step();
+    if (!found)
+        return std::unexpected(found.error());
+    if (!*found)
         return fail("forbidden", "The node holds no lease on this job.");
-    return OutputKey{.job = *job, .path = std::string(rest.substr(slash + 1))};
+    const std::int64_t task = leased->integer(0);
+    return OutputKey{.job = *job, .path = std::string(rest.substr(slash + 1)), .lease = std::format("{}-{}-{}", clockStart, task, scheduler.leaseNumber(task))};
 }
 
 Result<std::filesystem::path> OutputStore::uploadTarget(const std::int64_t nodeId, const std::string_view key, const std::int64_t size) {
@@ -203,7 +208,8 @@ Result<std::filesystem::path> OutputStore::uploadTarget(const std::int64_t nodeI
     const auto output = leasedOutput(nodeId, key);
     if (!output)
         return std::unexpected(output.error());
-    std::filesystem::path target = dataFolder / "output-parts" / std::to_string(output->job) / relativePath(output->path);
+    //! Each attempt of a task has its own partial files, so an upload never continues the file of an older attempt.
+    std::filesystem::path target = dataFolder / "output-parts" / std::to_string(output->job) / output->lease / relativePath(output->path);
     std::error_code error;
     std::filesystem::create_directories(target.parent_path(), error);
     if (error)
