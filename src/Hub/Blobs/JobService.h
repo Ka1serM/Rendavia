@@ -19,6 +19,7 @@ public:
     JobService(Database& database, Scheduler& scheduler, std::string image, std::function<std::int64_t()> clock);
 
     void serve(RmlKit::Rpc::Server& server);
+    void onCreated(std::function<void(std::int64_t job)> action);
 
     Result<std::int64_t> createJob(const PersonCaller& caller, std::string_view name, const std::vector<FileEntry>& files, std::string_view blendPath,
                                    Renderers renderers, const std::vector<std::string>& chosenUsers);
@@ -47,6 +48,7 @@ private:
     Scheduler& scheduler;
     std::string image;
     std::function<std::int64_t()> clock;
+    std::function<void(std::int64_t)> created;
 };
 
 }

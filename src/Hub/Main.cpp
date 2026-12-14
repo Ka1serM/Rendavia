@@ -154,6 +154,10 @@ int main(int argc, char** argv) {
     JobService jobs(database, scheduler, config->image, [] {
         return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     });
+    jobs.onCreated([&](const std::int64_t job) {
+        if (auto linked = outputs.linkFiles(job); !linked)
+            std::fprintf(stderr, "Files: %s\n", linked.error().message.c_str());
+    });
     jobs.serve(server);
     users.serve(server, [&](const std::span<const std::int64_t> deletedJobs) {
         for (const std::int64_t job : deletedJobs)

@@ -156,6 +156,26 @@ Result<void> OutputStore::serve() {
     scheduler.onPacking([this](const std::int64_t jobId) {
         pack(jobId);
     });
+    std::vector<std::int64_t> unlinked;
+    {
+        const std::scoped_lock lock(databaseMutex);
+        auto jobs = query(database, "SELECT id FROM jobs");
+        if (!jobs)
+            return std::unexpected(jobs.error());
+        while (true) {
+            const auto row = jobs->step();
+            if (!row)
+                return std::unexpected(row.error());
+            if (!*row)
+                break;
+            std::error_code error;
+            if (!std::filesystem::is_directory(dataFolder / "files" / std::to_string(jobs->integer(0)), error))
+                unlinked.push_back(jobs->integer(0));
+        }
+    }
+    for (const std::int64_t jobId : unlinked)
+        if (auto linked = linkFiles(jobId); !linked)
+            std::fprintf(stderr, "Files: %s\n", linked.error().message.c_str());
     std::vector<std::int64_t> packing;
     {
         const std::scoped_lock lock(databaseMutex);
@@ -377,6 +397,50 @@ Result<RmlKit::Rpc::Download> OutputStore::sourceZip(const std::int64_t jobId) {
     return download;
 }
 
+//! The files folder of a job holds its uploaded files by their names, as hard links to the blobs, so it takes no more space.
+Result<void> OutputStore::linkFiles(const std::int64_t jobId) {
+    std::vector<std::pair<std::string, std::string>> files;
+    {
+        const std::scoped_lock lock(databaseMutex);
+        auto rows = query(database, "SELECT path, hash FROM job_files WHERE job = ?", jobId);
+        if (!rows)
+            return std::unexpected(rows.error());
+        while (true) {
+            const auto row = rows->step();
+            if (!row)
+                return std::unexpected(row.error());
+            if (!*row)
+                break;
+            files.emplace_back(rows->text(0), rows->text(1));
+        }
+    }
+    const std::string job = std::to_string(jobId);
+    const std::filesystem::path target = dataFolder / "files" / job;
+    const std::filesystem::path partial = dataFolder / "files" / (job + ".part");
+    std::error_code error;
+    std::filesystem::remove_all(partial, error);
+    std::filesystem::create_directories(partial, error);
+    for (const auto& [path, hash] : files) {
+        if (error)
+            break;
+        const std::filesystem::path blob = dataFolder / "blobs" / hash.substr(0, 2) / hash;
+        const std::filesystem::path link = partial / relativePath(path);
+        std::filesystem::create_directories(link.parent_path(), error);
+        if (!error)
+            std::filesystem::create_hard_link(blob, link, error);
+    }
+    if (!error)
+        std::filesystem::remove_all(target, error);
+    if (!error)
+        std::filesystem::rename(partial, target, error);
+    if (error) {
+        std::error_code ignored;
+        std::filesystem::remove_all(partial, ignored);
+        return fail("io", "The files folder of job " + job + " cannot be made: " + error.message());
+    }
+    return {};
+}
+
 void OutputStore::pack(const std::int64_t jobId) {
     {
         const std::scoped_lock lock(queueMutex);
@@ -389,7 +453,8 @@ Result<void> OutputStore::removeJob(const std::int64_t jobId) {
     const std::string job = std::to_string(jobId);
     const std::filesystem::path zips = dataFolder / "zips";
     for (const std::filesystem::path& path :
-         {dataFolder / "outputs" / job, dataFolder / "output-parts" / job, zips / (job + ".zip"), zips / (job + ".zip.part"), dataFolder / "sources" / (job + ".zip")}) {
+         {dataFolder / "outputs" / job, dataFolder / "output-parts" / job, zips / (job + ".zip"), zips / (job + ".zip.part"), dataFolder / "sources" / (job + ".zip"),
+          dataFolder / "files" / job}) {
         std::error_code error;
         std::filesystem::remove_all(path, error);
         if (error)

@@ -80,6 +80,11 @@ struct Fixture {
         ensure(database.open((data / "hub.sqlite").string()));
         ensure(database.execute("INSERT INTO users VALUES ('ann', 'h', 0, 0, 0), ('bob', 'h', 0, 0, 0), ('ada', 'h', 1, 0, 0), ('old', 'h', 0, 0, 1)"));
         ensure(blobs.open(data / "hub.sqlite"));
+        write(data / "key", std::string(32, 'k'));
+        ensure(outputs.open((data / "hub.sqlite").string(), data / "key"));
+        jobs.onCreated([this](const std::int64_t job) {
+            ensure(outputs.linkFiles(job));
+        });
     }
 
     std::unique_ptr<Session> person(const std::string& name, const Role role) {
@@ -279,4 +284,22 @@ TEST_CASE("cleanup removes old blobs without references and stale partial upload
     CHECK(std::filesystem::exists(fixture.blobs.blobPath(used)));
     CHECK(!std::filesystem::exists(fixture.blobs.blobPath(unused)));
     CHECK(!std::filesystem::exists(*partial));
+}
+
+TEST_CASE("a job keeps its uploaded files by their names in a folder of hard links to the blobs") {
+    Fixture fixture;
+    const std::string blend = fixture.upload(*fixture.ann, "blend");
+    const std::string texture = fixture.upload(*fixture.ann, "texture");
+    const std::int64_t id = fixture.createJob({{"scene.blend", blend, 5}, {"tex/a.png", texture, 7}, {"tex/b.png", texture, 7}});
+    const std::filesystem::path folder = fixture.data / "files" / std::to_string(id);
+    std::ifstream file(folder / "tex/a.png", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(file), {}) == "texture");
+    CHECK(std::filesystem::hard_link_count(folder / "scene.blend") == 2);
+    CHECK(std::filesystem::hard_link_count(folder / "tex/b.png") == 3);
+    std::filesystem::remove_all(folder);
+    ensure(fixture.outputs.linkFiles(id));
+    CHECK(std::filesystem::is_regular_file(folder / "tex/b.png"));
+    ensure(fixture.outputs.removeJob(id));
+    CHECK(!std::filesystem::exists(folder));
+    CHECK(std::filesystem::exists(fixture.data / "blobs" / texture.substr(0, 2) / texture));
 }

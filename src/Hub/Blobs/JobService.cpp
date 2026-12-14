@@ -59,6 +59,10 @@ bool resubmittable(const JobStatus status) {
 JobService::JobService(Database& database, Scheduler& scheduler, std::string image, std::function<std::int64_t()> clock)
     : database(database), scheduler(scheduler), image(std::move(image)), clock(std::move(clock)) {}
 
+void JobService::onCreated(std::function<void(std::int64_t job)> action) {
+    created = std::move(action);
+}
+
 void JobService::serve(RmlKit::Rpc::Server& server) {
     server.on<Rendavia::createJob>([this](const PersonCaller& caller, std::string name, std::vector<FileEntry> files, std::string blendPath,
                                           Renderers renderers, std::vector<std::string> chosenUsers) {
@@ -116,6 +120,8 @@ Result<std::int64_t> JobService::createJob(const PersonCaller& caller, const std
         return std::unexpected(counted.error());
     if (auto committed = transaction.commit(); !committed)
         return std::unexpected(committed.error());
+    if (created)
+        created(id);
     scheduler.announceJob(id);
     return id;
 }
