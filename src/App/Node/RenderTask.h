@@ -54,6 +54,7 @@ private:
     struct ActiveUpload {
         std::unique_ptr<RmlKit::Rpc::BlobUpload> transfer;
         std::uint64_t id = 0;
+        OutputFile output;
     };
 
     void filled(RmlKit::Rpc::Result<void> result);
@@ -63,6 +64,7 @@ private:
     void queueUpload(OutputFile output);
     void pumpUploads();
     void uploaded(std::uint64_t id, RmlKit::Rpc::Result<void> result);
+    void waitForHub();
     void heartbeatFailed(const RmlKit::Core::Error& error);
     void abort(RmlKit::Core::Error error);
     void stopContainer();
@@ -83,6 +85,7 @@ private:
     std::string log;
     std::chrono::steady_clock::time_point nextHeartbeat;
     std::int32_t sentFrame = 0;
+    std::chrono::steady_clock::time_point retryAt;
     bool filling = false;
     bool rendering = false;
     bool leaseLost = false;

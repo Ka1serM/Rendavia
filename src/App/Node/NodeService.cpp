@@ -227,6 +227,8 @@ void NodeService::turnOff() {
 }
 
 void NodeService::connect() {
+    //! The loop holds the old client, so it goes before the client.
+    loop.reset();
     status = "Connecting";
     client = std::make_unique<RmlKit::Rpc::Client>(host.serverUrl);
     client->onOpen([this] {
@@ -238,7 +240,7 @@ void NodeService::connect() {
 }
 
 void NodeService::logIn() {
-    loop.reset();
+    //! A reconnect keeps the loop, so a render goes on while the hub restarts and the node keeps its lease.
     online = false;
     status = "Signing in";
     client->call<Rendavia::nodeChallenge>({nodeId()}, [this](RmlKit::Rpc::Result<std::string> challenge) {

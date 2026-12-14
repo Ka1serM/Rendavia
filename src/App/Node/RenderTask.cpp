@@ -27,6 +27,12 @@ constexpr std::size_t logLimit = 16 * 1024;
 constexpr std::size_t uploadWindow = 4;
 constexpr std::string_view outputPrefix = "/job/out/";
 constexpr std::string_view projectPrefix = "/job/project/";
+constexpr auto retryDelay = std::chrono::seconds(2);
+
+//! After the hub restarts, calls fail until the node has logged in again, but the lease of the node stays in the database.
+bool waitsForHub(const Error& error) {
+    return error.code == "disconnected" || error.code == "unauthorized";
+}
 
 std::chrono::seconds heartbeatInterval(std::int64_t leaseSeconds) {
     return std::chrono::seconds(std::clamp<std::int64_t>(leaseSeconds / 4, 1, 5));
@@ -106,6 +112,10 @@ void RenderTask::start() {
 }
 
 void RenderTask::tick(std::chrono::steady_clock::time_point now) {
+    if (now >= retryAt) {
+        pumpUploads();
+        finishIfDone();
+    }
     //! A new frame sends a heartbeat at once, so the job page counts the frames while Blender renders.
     const std::int32_t frame = run->frame.load();
     if (reported || (now < nextHeartbeat && frame == sentFrame))
@@ -216,6 +226,8 @@ void RenderTask::queueUpload(OutputFile output) {
 }
 
 void RenderTask::pumpUploads() {
+    if (std::chrono::steady_clock::now() < retryAt)
+        return;
     while (active.size() < uploadWindow && !queued.empty()) {
         const OutputFile output = std::move(queued.front());
         queued.pop_front();
@@ -227,14 +239,21 @@ void RenderTask::pumpUploads() {
             });
         };
         active.push_back(
-            {std::make_unique<RmlKit::Rpc::BlobUpload>(client, std::format("job/{}/{}", lease.jobId, output.relative), output.file, std::move(done)), id});
+            {std::make_unique<RmlKit::Rpc::BlobUpload>(client, std::format("job/{}/{}", lease.jobId, output.relative), output.file, std::move(done)), id, output});
     }
 }
 
 void RenderTask::uploaded(std::uint64_t id, Result<void> result) {
-    std::erase_if(active, [id](const ActiveUpload& upload) {
-        return upload.id == id;
-    });
+    const auto upload = std::ranges::find(active, id, &ActiveUpload::id);
+    if (upload == active.end())
+        return;
+    OutputFile output = std::move(upload->output);
+    active.erase(upload);
+    if (!result && waitsForHub(result.error()) && !problem) {
+        queued.push_front(std::move(output));
+        waitForHub();
+        return;
+    }
     if (!result) {
         abort(std::move(result.error()));
         return;
@@ -243,8 +262,12 @@ void RenderTask::uploaded(std::uint64_t id, Result<void> result) {
     finishIfDone();
 }
 
+void RenderTask::waitForHub() {
+    retryAt = std::chrono::steady_clock::now() + retryDelay;
+}
+
 void RenderTask::heartbeatFailed(const Error& error) {
-    if (error.code == "disconnected")
+    if (waitsForHub(error))
         return;
     leaseLost = true;
     abort(error);
@@ -272,7 +295,7 @@ void RenderTask::stopContainer() {
 }
 
 void RenderTask::finishIfDone() {
-    if (reported || filling || rendering || !queued.empty() || !active.empty())
+    if (reported || filling || rendering || !queued.empty() || !active.empty() || std::chrono::steady_clock::now() < retryAt)
         return;
     reported = true;
     if (leaseLost) {
@@ -293,6 +316,11 @@ void RenderTask::finishIfDone() {
 }
 
 void RenderTask::report(Result<void> result) {
+    if (!result && waitsForHub(result.error())) {
+        reported = false;
+        waitForHub();
+        return;
+    }
     if (!result)
         std::fprintf(stderr, "Task %lld was not reported: %s\n", static_cast<long long>(lease.taskId), result.error().message.c_str());
     ended();

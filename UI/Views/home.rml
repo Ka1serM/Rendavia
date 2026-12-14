@@ -64,7 +64,7 @@
                         <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
                         <div class="item-text flex-1 min-w-0">
                             <p class="item-title">New job</p>
-                            <p class="item-detail">Drop a .blend file or a project folder here. It renders with the settings in the file.</p>
+                            <p class="item-detail">Drop a .blend file or a project folder here.</p>
                         </div>
                         <div class="flex items-center gap-2 phone-full">
                             <btn size="small" variant="primary" icon="upload" data-event-click="pickBlend()">Upload file</btn>
