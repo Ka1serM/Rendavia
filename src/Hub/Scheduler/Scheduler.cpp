@@ -105,6 +105,15 @@ void Scheduler::serve() {
     server.on<Rendavia::declineJob>([this](const NodeCaller& caller, std::int64_t jobId) {
         return declineJob(caller, jobId);
     });
+    server.on<Rendavia::myNodeOffers>([this](const PersonCaller& caller) {
+        return nodeOffers(caller);
+    });
+    server.on<Rendavia::acceptJobOn>([this](const PersonCaller& caller, std::int64_t nodeId, std::int64_t jobId) {
+        return acceptJobOn(caller, nodeId, jobId);
+    });
+    server.on<Rendavia::declineJobOn>([this](const PersonCaller& caller, std::int64_t nodeId, std::int64_t jobId) {
+        return declineJobOn(caller, nodeId, jobId);
+    });
     server.on<Rendavia::nextTask>([this](const NodeCaller& caller) {
         return nextTask(caller);
     });
@@ -341,28 +350,92 @@ Result<void> Scheduler::acceptJob(const NodeCaller& caller, const std::int64_t j
     const auto node = callerNode(caller);
     if (!node)
         return std::unexpected(node.error());
-    const auto found = candidates(*node);
-    if (!found)
-        return std::unexpected(found.error());
-    if (std::ranges::none_of(*found, [jobId](const Candidate& candidate) {
-            return candidate.offer.jobId == jobId;
-        }))
-        return fail("not-offered", "This node cannot take this job.");
-    if (auto accepted = run("INSERT OR IGNORE INTO job_accepts (job, node) VALUES (?, ?)", jobId, *node); !accepted)
-        return accepted;
-    announceOffers();
-    return {};
+    return accept(*node, jobId);
 }
 
 Result<void> Scheduler::declineJob(const NodeCaller& caller, const std::int64_t jobId) {
     const auto node = callerNode(caller);
     if (!node)
         return std::unexpected(node.error());
-    if (auto declined = run("INSERT OR IGNORE INTO job_declines (job, node) SELECT id, ? FROM jobs WHERE id = ?", *node, jobId); !declined)
+    return decline(*node, jobId);
+}
+
+Result<std::vector<NodeOffer>> Scheduler::nodeOffers(const PersonCaller& caller) {
+    return ownerOffers(caller.user);
+}
+
+Result<void> Scheduler::acceptJobOn(const PersonCaller& caller, const std::int64_t nodeId, const std::int64_t jobId) {
+    const auto node = ownedNode(caller, nodeId);
+    if (!node)
+        return std::unexpected(node.error());
+    return accept(*node, jobId);
+}
+
+Result<void> Scheduler::declineJobOn(const PersonCaller& caller, const std::int64_t nodeId, const std::int64_t jobId) {
+    const auto node = ownedNode(caller, nodeId);
+    if (!node)
+        return std::unexpected(node.error());
+    return decline(*node, jobId);
+}
+
+Result<std::vector<NodeOffer>> Scheduler::ownerOffers(const std::string_view owner) {
+    auto owned = query("SELECT id, name FROM nodes WHERE owner = ? AND state = ? ORDER BY id", owner, integer(NodeState::Approved));
+    if (!owned)
+        return std::unexpected(owned.error());
+    std::vector<std::pair<std::int64_t, std::string>> nodes;
+    while (true) {
+        const auto row = owned->step();
+        if (!row)
+            return std::unexpected(row.error());
+        if (!*row)
+            break;
+        nodes.emplace_back(owned->integer(0), std::string(owned->text(1)));
+    }
+    std::vector<NodeOffer> found;
+    for (const auto& [id, name] : nodes) {
+        auto open = openOffers(id);
+        if (!open)
+            return std::unexpected(open.error());
+        for (Offer& offer : *open)
+            found.push_back({.nodeId = id, .nodeName = name, .offer = std::move(offer)});
+    }
+    return found;
+}
+
+Result<std::int64_t> Scheduler::ownedNode(const PersonCaller& caller, const std::int64_t nodeId) {
+    auto node = query("SELECT state FROM nodes WHERE id = ? AND owner = ?", nodeId, std::string_view(caller.user));
+    if (!node)
+        return std::unexpected(node.error());
+    const auto found = node->step();
+    if (!found)
+        return std::unexpected(found.error());
+    if (!*found)
+        return fail("not-found", "You have no such node.");
+    if (node->integer(0) != integer(NodeState::Approved))
+        return fail("node-not-approved", "An admin has not approved this node yet.");
+    return nodeId;
+}
+
+Result<void> Scheduler::accept(const std::int64_t node, const std::int64_t jobId) {
+    const auto found = candidates(node);
+    if (!found)
+        return std::unexpected(found.error());
+    if (std::ranges::none_of(*found, [jobId](const Candidate& candidate) {
+            return candidate.offer.jobId == jobId;
+        }))
+        return fail("not-offered", "This node cannot take this job.");
+    if (auto accepted = run("INSERT OR IGNORE INTO job_accepts (job, node) VALUES (?, ?)", jobId, node); !accepted)
+        return accepted;
+    announceOffers();
+    return {};
+}
+
+Result<void> Scheduler::decline(const std::int64_t node, const std::int64_t jobId) {
+    if (auto declined = run("INSERT OR IGNORE INTO job_declines (job, node) SELECT id, ? FROM jobs WHERE id = ?", node, jobId); !declined)
         return declined;
     if (database.changes() == 0)
         return fail("not-found", "The hub has no such job.");
-    if (auto removed = run("DELETE FROM job_accepts WHERE job = ? AND node = ?", jobId, *node); !removed)
+    if (auto removed = run("DELETE FROM job_accepts WHERE job = ? AND node = ?", jobId, node); !removed)
         return removed;
     announceOffers();
     return {};
@@ -819,6 +892,30 @@ void Scheduler::announceOffers() {
         server.sendIf<offersChanged>(
             [id](const Session& session) {
                 return isNode(session) && session.subject() == id;
+            },
+            *open);
+    }
+    auto owners = query("SELECT DISTINCT owner FROM nodes WHERE state = ?", integer(NodeState::Approved));
+    if (!owners)
+        return report(owners.error());
+    std::vector<std::string> names;
+    while (true) {
+        const auto row = owners->step();
+        if (!row)
+            return report(row.error());
+        if (!*row)
+            break;
+        names.emplace_back(owners->text(0));
+    }
+    for (const std::string& owner : names) {
+        const auto open = ownerOffers(owner);
+        if (!open) {
+            report(open.error());
+            continue;
+        }
+        server.sendIf<nodeOffersChanged>(
+            [&owner](const Session& session) {
+                return !isNode(session) && session.owner().user == owner;
             },
             *open);
     }

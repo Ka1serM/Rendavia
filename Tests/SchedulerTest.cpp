@@ -273,6 +273,36 @@ TEST_CASE("a node takes the jobs of its owner without an offer") {
     CHECK((*lease)->jobId == job);
 }
 
+TEST_CASE("the owner of a node answers its offers from a person session") {
+    Fixture hub;
+    const Node node = hub.node("ada", 1);
+    const std::int64_t first = hub.job("bob", Renderers::AdminOnly, frames(1, 1));
+    const std::int64_t second = hub.job("bob", Renderers::AdminOnly, frames(1, 1));
+    const auto ada = hub.person("ada");
+    const auto bob = hub.person("bob");
+    const PersonCaller owner = *authorize<PersonCaller>(*ada);
+    const PersonCaller other = *authorize<PersonCaller>(*bob);
+
+    const auto offered = hub.scheduler.nodeOffers(owner);
+    ensure(offered);
+    CHECK(offered->size() == 2);
+    if (offered->size() != 2)
+        return;
+    CHECK((*offered)[0].nodeId == node.id);
+    CHECK((*offered)[0].nodeName == "ada-pc");
+    CHECK((*offered)[0].offer.jobId == first);
+    CHECK(hub.scheduler.nodeOffers(other)->empty());
+
+    CHECK(hub.scheduler.acceptJobOn(other, node.id, first).error().code == "not-found");
+    ensure(hub.scheduler.acceptJobOn(owner, node.id, first));
+    ensure(hub.scheduler.declineJobOn(owner, node.id, second));
+    CHECK(hub.scheduler.nodeOffers(owner)->empty());
+    const auto lease = hub.scheduler.nextTask(node.caller());
+    ensure(lease);
+    ensure(*lease);
+    CHECK((*lease)->jobId == first);
+}
+
 TEST_CASE("accept and decline change the offers and the leases") {
     Fixture hub;
     const Node node = hub.node("ada", 1);

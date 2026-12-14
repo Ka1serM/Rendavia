@@ -43,6 +43,9 @@ public:
     Result<std::vector<Offer>> offers(const NodeCaller& caller);
     Result<void> acceptJob(const NodeCaller& caller, std::int64_t jobId);
     Result<void> declineJob(const NodeCaller& caller, std::int64_t jobId);
+    Result<std::vector<NodeOffer>> nodeOffers(const PersonCaller& caller);
+    Result<void> acceptJobOn(const PersonCaller& caller, std::int64_t nodeId, std::int64_t jobId);
+    Result<void> declineJobOn(const PersonCaller& caller, std::int64_t nodeId, std::int64_t jobId);
     Result<std::optional<Lease>> nextTask(const NodeCaller& caller);
     Result<void> heartbeat(const NodeCaller& caller, std::int64_t taskId);
     Result<void> finishTask(const NodeCaller& caller, std::int64_t taskId);
@@ -96,6 +99,10 @@ private:
     Result<std::int64_t> callerNode(const NodeCaller& caller);
     Result<std::vector<Candidate>> candidates(std::int64_t node);
     Result<std::vector<Offer>> openOffers(std::int64_t node);
+    Result<std::vector<NodeOffer>> ownerOffers(std::string_view owner);
+    Result<std::int64_t> ownedNode(const PersonCaller& caller, std::int64_t nodeId);
+    Result<void> accept(std::int64_t node, std::int64_t jobId);
+    Result<void> decline(std::int64_t node, std::int64_t jobId);
     Result<void> split(std::int64_t job, const InspectReport& report);
     Result<std::optional<Lease>> lease(std::int64_t node, const Candidate& candidate);
     Result<Task> leasedTask(std::int64_t node, std::int64_t taskId);

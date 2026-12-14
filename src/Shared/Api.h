@@ -92,6 +92,13 @@ struct Offer {
     InspectReport report;
 };
 
+//! An offer for a PC of the caller, so the owner of a node answers it from any app or from the web.
+struct NodeOffer {
+    std::int64_t nodeId = 0;
+    std::string nodeName;
+    Offer offer;
+};
+
 struct Lease {
     std::int64_t taskId = 0;
     std::int64_t jobId = 0;
@@ -163,6 +170,9 @@ inline constexpr RmlKit::Method<void(bool paused)> setPaused;
 inline constexpr RmlKit::Method<std::vector<Offer>()> offers;
 inline constexpr RmlKit::Method<void(std::int64_t jobId)> acceptJob;
 inline constexpr RmlKit::Method<void(std::int64_t jobId)> declineJob;
+inline constexpr RmlKit::Method<std::vector<NodeOffer>()> myNodeOffers;
+inline constexpr RmlKit::Method<void(std::int64_t nodeId, std::int64_t jobId)> acceptJobOn;
+inline constexpr RmlKit::Method<void(std::int64_t nodeId, std::int64_t jobId)> declineJobOn;
 inline constexpr RmlKit::Method<std::optional<Lease>()> nextTask;
 inline constexpr RmlKit::Method<void(std::int64_t taskId, std::int32_t frame, float progress)> heartbeat;
 inline constexpr RmlKit::Method<void(std::int64_t taskId)> finishTask;
@@ -175,6 +185,7 @@ inline constexpr RmlKit::Method<void(std::int64_t jobId, std::string log)> failI
 
 inline constexpr RmlKit::Event<JobSummary> jobChanged;
 inline constexpr RmlKit::Event<std::vector<Offer>> offersChanged;
+inline constexpr RmlKit::Event<std::vector<NodeOffer>> nodeOffersChanged;
 inline constexpr RmlKit::Event<std::vector<NodeInfo>> nodesChanged;
 //! The hub tells the owner of a node that an admin approved it, so the node signs in.
 inline constexpr RmlKit::Event<std::int64_t> nodeApproved;

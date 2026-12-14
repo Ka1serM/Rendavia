@@ -8,12 +8,14 @@
                     <btn variant="primary" icon="plus" data-attrif-disabled="addingUser.pending || newUserName == ''" data-event-click="addUser()">Add</btn>
                 </div>
                 <div class="alert info" data-if="generatedPassword.password != ''">
-                    <p class="alert-title">Password of {{ generatedPassword.user }}</p>
-                    <p>Send it now. Rendavia does not show it again.</p>
-                    <input class="input w-full mono mt-2" type="text" readonly="" data-attr-value="generatedPassword.password"/>
-                    <div class="flex items-center gap-2 mt-2">
-                        <btn size="small" icon="copy" data-event-click="copyPassword()">{{ generatedPassword.copied ? 'Copied' : 'Copy' }}</btn>
-                        <btn size="small" variant="ghost" data-event-click="hidePassword()">Hide</btn>
+                    <div class="flex-1 min-w-0 flex flex-col">
+                        <p class="alert-title">Password of {{ generatedPassword.user }}</p>
+                        <p>Send it now. Rendavia does not show it again.</p>
+                        <input class="input w-full mono mt-2" type="text" readonly="" data-attr-value="generatedPassword.password"/>
+                        <div class="flex items-center gap-2 mt-2">
+                            <btn size="small" icon="copy" data-event-click="copyPassword()">{{ generatedPassword.copied ? 'Copied' : 'Copy' }}</btn>
+                            <btn size="small" variant="ghost" data-event-click="hidePassword()">Hide</btn>
+                        </div>
                     </div>
                 </div>
                 <div class="alert danger" data-if="addingUser.error != ''"><p class="alert-title">{{ addingUser.error }}</p></div>

@@ -28,6 +28,19 @@ struct JobRow {
 
 JobRow toRow(const JobSummary& job);
 
+struct PcOfferRow {
+    std::int64_t nodeId = 0;
+    std::int64_t jobId = 0;
+    Rml::String owner;
+    Rml::String name;
+    Rml::String frames;
+    Rml::String node;
+
+    bool operator==(const PcOfferRow&) const = default;
+};
+
+PcOfferRow toOfferRow(const NodeOffer& offer);
+
 class JobsView final {
 public:
     JobsView(RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window);
@@ -50,6 +63,10 @@ private:
     RmlKit::UI::Action<Rendavia::cancelJob> cancelling;
     RmlKit::UI::Action<Rendavia::resubmitJob> resubmitting;
     RmlKit::UI::Action<Rendavia::downloadLink> linking;
+    RmlKit::UI::Query<Rendavia::myNodeOffers> pcOffers;
+    RmlKit::UI::Derived<std::vector<PcOfferRow>> pcOfferRows;
+    RmlKit::UI::Action<Rendavia::acceptJobOn> accepting;
+    RmlKit::UI::Action<Rendavia::declineJobOn> declining;
     RmlKit::UI::State<Rml::String> downloadError;
 };
 

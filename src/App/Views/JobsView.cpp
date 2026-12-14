@@ -59,6 +59,17 @@ JobRow toRow(const JobSummary& job) {
     };
 }
 
+PcOfferRow toOfferRow(const NodeOffer& offer) {
+    const InspectReport& report = offer.offer.report;
+    const std::int64_t count = report.frameStep > 0 ? (report.frameEnd - report.frameStart) / report.frameStep + 1 : 1;
+    return {.nodeId = offer.nodeId,
+            .jobId = offer.offer.jobId,
+            .owner = offer.offer.owner,
+            .name = offer.offer.name,
+            .frames = report.video || count == 1 ? std::string("1 task") : std::format("{} frames", count),
+            .node = offer.nodeName};
+}
+
 JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window)
     : router(router), client(scope.getClient()), window(window), jobs(scope, "jobs"), jobRows(scope, "jobRows",
                                                                    [this] {
@@ -72,7 +83,17 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
               [this] {
                   return toRow(detail().data.summary);
               }),
-      cancelling(scope, "cancelling"), resubmitting(scope, "resubmitting"), linking(scope, "linking"), downloadError(scope, "downloadError") {
+      cancelling(scope, "cancelling"), resubmitting(scope, "resubmitting"), linking(scope, "linking"), downloadError(scope, "downloadError"),
+      pcOffers(scope, "pcOffers"), pcOfferRows(scope, "pcOfferRows",
+                                               [this] {
+                                                   return pcOffers().data | std::views::transform(toOfferRow) | std::ranges::to<std::vector>();
+                                               }),
+      accepting(scope, "acceptingOffer"), declining(scope, "decliningOffer") {
+    scope.getClient().on<nodeOffersChanged>([this](const std::vector<NodeOffer>& next) {
+        pcOffers.update([&](std::vector<NodeOffer>& list) {
+            list = next;
+        });
+    });
     scope.getClient().on<jobChanged>([this](const JobSummary& changed) {
         apply(changed);
     });
@@ -93,6 +114,12 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
     });
     model.on("downloadOutput", [this](const Rml::String& file) {
         save(selected(), file, file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1));
+    });
+    model.on("acceptPcOffer", [this](const std::int64_t nodeId, const std::int64_t jobId) {
+        accepting.run(nodeId, jobId);
+    });
+    model.on("declinePcOffer", [this](const std::int64_t nodeId, const std::int64_t jobId) {
+        declining.run(nodeId, jobId);
     });
     model.on("downloadZip", [this](const std::int64_t id) {
         const auto found = std::ranges::find(jobs().data, id, &JobSummary::id);
@@ -131,6 +158,7 @@ void JobsView::open(const std::int64_t id) {
 
 void JobsView::refresh() {
     jobs.refetch();
+    pcOffers.refetch();
 }
 
 void JobsView::save(const std::int64_t id, const Rml::String& file, const Rml::String& fileName) {
