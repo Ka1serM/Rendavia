@@ -76,7 +76,7 @@ jobs:
           if ! docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
             mkdir "$RUNNER_TEMP/noorray"
             gh release download "$NOORRAY_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$NOORRAY_ZIP" --dir "$RUNNER_TEMP/noorray"
-            docker build --build-context "noorray=$RUNNER_TEMP/noorray" --build-arg "NOORRAY_ZIP=$NOORRAY_ZIP" -t "$IMAGE" RenderImage
+            docker build --build-context "noorray=$RUNNER_TEMP/noorray" --build-arg "NOORRAY_ZIP=$NOORRAY_ZIP" -t "$IMAGE" -f RenderImage/Containerfile RenderImage
             docker push "$IMAGE"
           fi
           digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{.Manifest.Digest}}')
