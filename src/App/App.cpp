@@ -14,6 +14,10 @@
 
 #include <cctype>
 
+#if PLATFORM_WEB
+#include <emscripten/em_js.h>
+#endif
+
 using namespace RmlKit::UI;
 
 namespace Rendavia::App {
@@ -24,6 +28,35 @@ namespace {
 constexpr const char* serverUrl = "/rpc";
 #else
 constexpr const char* serverUrl = RENDAVIA_SERVER_URL;
+#endif
+
+constexpr const char* latestRelease = "https://github.com/Ka1serM/Rendavia/releases/latest/download/";
+
+#if PLATFORM_WEB
+//! A phone, a tablet and a Mac get no file, because the app is only for Windows and Linux.
+EM_JS(int, browserPlatform, (), {
+    const agent = navigator.userAgent;
+    if (/Android|iPhone|iPad|Mobile|CrOS/.test(agent))
+        return 0;
+    if (/Windows/.test(agent))
+        return 1;
+    return /Linux|X11/.test(agent) ? 2 : 0;
+});
+
+Rml::String appFile() {
+    switch (browserPlatform()) {
+    case 1:
+        return "Rendavia-windows-x64.exe";
+    case 2:
+        return "Rendavia-linux-x64";
+    default:
+        return {};
+    }
+}
+#else
+Rml::String appFile() {
+    return {};
+}
 #endif
 }
 
@@ -45,6 +78,10 @@ public:
         });
         getHotkeys().bind("Mod+B", [this] {
             sidebar = !sidebar();
+        });
+        on("downloadApp", [this] {
+            if (auto opened = openLink(latestRelease + appDownload()); !opened)
+                linkError = opened.error().message;
         });
         on("openDownloadPage", [this] {
             if (auto opened = openLink(hub().data.downloadUrl); !opened)
@@ -111,6 +148,7 @@ private:
                       }};
     AdminView admin{this};
     State<bool> desktop{this, "desktop", !PLATFORM_WEB};
+    State<Rml::String> appDownload{this, "appDownload", appFile()};
 #if !PLATFORM_WEB
     Node::NodeService node{this,
                            {.appId = "dev.marcelk.rendavia",

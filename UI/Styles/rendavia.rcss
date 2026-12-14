@@ -19,6 +19,8 @@ body { decorator: radial-gradient(circle farthest-corner at 100% 0%, #f5792a2e, 
 /*! A phone shows a short form of a table, so its columns fit. */
 .phone-only { display: none; }
 
+.title-download { margin-right: 8dp; }
+
 /*! On a phone the login sits at the top, so the keyboard does not cover it, and a row can put its actions on a line of their own. */
 @media (max-width: 560dp) {
     #login { justify-content: flex-start; padding: 24dp 16dp; }

@@ -13,7 +13,7 @@
         <div class="window-drag-region"></div>
         <template src="rmlkit-window-buttons-start"/>
         <div class="title-left"><button class="icon-button side-nav-menu-button" tooltip="Pages" data-if="session.loggedIn" data-event-click="toggleDrawer()"><icon name="menu"/></button><span class="title-card">{{ productName }}</span></div>
-        <div class="title-right"><template src="rmlkit-window-buttons-end"/></div>
+        <div class="title-right"><btn class="title-download phone-hide" size="small" variant="secondary" icon="download" data-if="appDownload != ''" data-event-click="downloadApp()">Download app</btn><template src="rmlkit-window-buttons-end"/></div>
     </header>
     <div class="content flex flex-col items-center justify-center p-6" data-if="updateRequired">
         <card title="Update required" description="This version of Rendavia is too old for the hub. Download the new version to continue." class="form-card flex flex-col gap-4">
