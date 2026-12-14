@@ -18,8 +18,8 @@ env:
   #! Clang's precompiled headers need these.
   CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
   #! The release of the NoorRay Blender extension that the render image installs.
-  NOORRAY_RELEASE: noorray-0.1.5
-  NOORRAY_ZIP: noorray_blender-0.1.5.zip
+  NOORRAY_RELEASE: noorray-0.1.6
+  NOORRAY_ZIP: noorray_blender-0.1.6.zip
   #! download.blender.org refuses the GitHub runners, so a release of this repository keeps the official Blender build.
   BLENDER_RELEASE: blender-5.3.1
   BLENDER_TAR: blender-5.3.1-linux-x64.tar.xz
@@ -74,7 +74,7 @@ jobs:
         name: Build and push the render image
         env:
           GH_TOKEN: ${{ github.token }}
-          IMAGE: ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.5-${{ hashFiles('RenderImage/**') }}
+          IMAGE: ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.6-${{ hashFiles('RenderImage/**') }}
         run: |
           if ! docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
             mkdir "$RUNNER_TEMP/downloads"

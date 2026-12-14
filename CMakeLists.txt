@@ -62,6 +62,6 @@ add_custom_target(rendavia_image
                   COMMAND "${CMAKE_COMMAND}" -E env TMPDIR=/var/tmp
                           podman build "--build-context=downloads=${image_downloads}"
                           "--build-arg=NOORRAY_ZIP=${noorray_zip_name}"
-                          -t ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.5 "${PROJECT_SOURCE_DIR}/RenderImage"
+                          -t ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.6 "${PROJECT_SOURCE_DIR}/RenderImage"
                   COMMENT "Building the render image"
                   VERBATIM)

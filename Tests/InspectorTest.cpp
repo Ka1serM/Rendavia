@@ -16,7 +16,7 @@ const std::filesystem::path scenes = std::filesystem::path(__FILE__).parent_path
 
 std::string image() {
     const char* value = std::getenv("RENDAVIA_IMAGE");
-    return value ? value : "ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.5";
+    return value ? value : "ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.6";
 }
 
 //! Runs inspect.py in the real image as a node does and gives the report line without its marker.
