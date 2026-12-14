@@ -47,6 +47,10 @@ public:
     Result<void> heartbeat(const NodeCaller& caller, std::int64_t taskId);
     Result<void> finishTask(const NodeCaller& caller, std::int64_t taskId);
     Result<void> failTask(const NodeCaller& caller, std::int64_t taskId, std::string_view log);
+    Result<std::optional<Inspection>> nextInspection(const NodeCaller& caller);
+    Result<void> inspectionHeartbeat(const NodeCaller& caller, std::int64_t jobId);
+    Result<void> finishInspection(const NodeCaller& caller, std::int64_t jobId, std::string_view report);
+    Result<void> failInspection(const NodeCaller& caller, std::int64_t jobId, std::string_view log);
 
     Result<std::vector<NodeInfo>> nodes(const AdminCaller& caller);
     Result<void> setNodeState(const AdminCaller& caller, std::int64_t id, NodeState state);
@@ -76,6 +80,12 @@ private:
         std::int32_t attempts = 0;
         JobStatus jobStatus = JobStatus::Waiting;
     };
+    //! A node of zero holds no lease; the attempts count the failed inspections of the job.
+    struct InspectionLease {
+        std::int64_t node = 0;
+        std::int64_t until = 0;
+        std::int32_t attempts = 0;
+    };
 
     template <typename... Values>
     Result<Statement> query(std::string_view sql, const Values&... values);
@@ -88,6 +98,11 @@ private:
     Result<void> split(std::int64_t job, const InspectReport& report);
     Result<std::optional<Lease>> lease(std::int64_t node, const Candidate& candidate);
     Result<Task> leasedTask(std::int64_t node, std::int64_t taskId);
+    Result<bool> paused(std::int64_t node);
+    Result<std::vector<FileEntry>> jobFiles(std::int64_t job);
+    Result<void> heldInspection(std::int64_t node, std::int64_t jobId);
+    Result<void> endInspection(std::int64_t jobId, JobStatus status, std::optional<std::string_view> report);
+    Result<void> expireInspections();
     Result<void> release(const Task& task, std::string_view log);
     Result<void> setJobStatus(std::int64_t job, JobStatus status);
     Result<NodeInfo> nodeInfo(Statement& row);
@@ -98,6 +113,8 @@ private:
     std::function<std::int64_t()> clock;
     std::function<void(std::int64_t)> packing;
     std::unordered_map<std::int64_t, Challenge> challenges;
+    //! The leases are not stored, so after a restart every job that waits for inspection is free again.
+    std::unordered_map<std::int64_t, InspectionLease> inspections;
 };
 
 }

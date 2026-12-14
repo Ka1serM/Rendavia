@@ -1,16 +1,11 @@
-#include <chrono>
-#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
-#include <mutex>
-#include <set>
 #include <string>
-#include <utility>
 
 #include <doctest/doctest.h>
 
-#include "Hub/Database/Database.h"
-#include "Hub/Inspect/Inspector.h"
+#include "Hub/Inspect/Report.h"
+#include "Shared/Podman/PodmanRunner.h"
 
 using namespace Rendavia;
 using namespace Rendavia::Hub;
@@ -24,95 +19,49 @@ std::string image() {
     return value ? value : "ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.5";
 }
 
-class JobFixture final {
-public:
-    JobFixture() {
-        std::filesystem::remove_all(data);
-        std::filesystem::create_directories(data);
-        CHECK(database.open((data / "rendavia.sqlite").string()));
-        CHECK(database.execute("INSERT INTO users VALUES ('ann', '', 0, 0, 0)"));
-    }
-
-    std::int64_t addJob(const std::string& blendPath, const std::filesystem::path& source, const std::string& hash) {
-        const std::filesystem::path blob = data / "blobs" / hash.substr(0, 2) / hash;
-        std::filesystem::create_directories(blob.parent_path());
-        std::filesystem::copy_file(source, blob, std::filesystem::copy_options::overwrite_existing);
-        auto blobRow = database.prepare("INSERT OR IGNORE INTO blobs VALUES (?, ?, 1)");
-        CHECK((blobRow && blobRow->bind(hash, static_cast<std::int64_t>(std::filesystem::file_size(blob))) && blobRow->run()));
-        auto job = database.prepare("INSERT INTO jobs (owner, name, status, blend_path, image_digest, renderers, created) VALUES ('ann', ?, ?, ?, ?, 0, 0)");
-        CHECK((job && job->bind(blendPath, std::to_underlying(JobStatus::Inspecting), blendPath, image()) && job->run()));
-        const std::int64_t jobId = database.lastInsertId();
-        auto file = database.prepare("INSERT INTO job_files VALUES (?, ?, ?, 0)");
-        CHECK((file && file->bind(jobId, blendPath, hash) && file->run()));
-        return jobId;
-    }
-
-    std::pair<JobStatus, std::string> result(std::int64_t jobId) {
-        auto statement = database.prepare("SELECT status, report FROM jobs WHERE id = ?");
-        CHECK((statement && statement->bind(jobId) && statement->step().value_or(false)));
-        return {static_cast<JobStatus>(statement->integer(0)), std::string(statement->text(1))};
-    }
-
-    const std::filesystem::path data = std::filesystem::temp_directory_path() / "RendaviaInspectorTest";
-    Database database;
-};
+//! Runs inspect.py in the real image as a node does and gives the report line without its marker.
+std::string inspect(const std::filesystem::path& project, const std::string& blendPath) {
+    Shared::PodmanRunner runner("rendavia-inspect-test");
+    const auto arguments =
+        Shared::inspectArguments(runner.name(), {.image = image(), .workspace = project, .memoryMegabytes = 4096, .blendPath = blendPath});
+    constexpr std::string_view marker = "RENDAVIA_REPORT ";
+    std::string report;
+    const auto status = runner.run(arguments, [&](Shared::OutputStream, std::string_view line) {
+        if (line.starts_with(marker))
+            report = line.substr(marker.size());
+    });
+    CHECK(status);
+    CHECK(status.value_or(1) == 0);
+    return report;
+}
 
 }
 
-TEST_CASE("the inspector sets each job to Waiting or NeedsFix with the report of the real image") {
-    JobFixture fixture;
-    const std::int64_t cycles = fixture.addJob("Cycles.blend", selfTest / "Cycles.blend", std::string(64, 'a'));
-    const std::int64_t missingVdb = fixture.addJob("MissingVdb/MissingVdb.blend", selfTest / "MissingVdb" / "MissingVdb.blend", std::string(64, 'b'));
-    std::mutex mutex;
-    std::condition_variable changed;
-    std::set<std::int64_t> finished;
-    Inspector inspector(fixture.data / "rendavia.sqlite", fixture.data, [&](std::int64_t jobId) {
-        const std::scoped_lock lock(mutex);
-        finished.insert(jobId);
-        changed.notify_all();
-    });
-    const auto started = inspector.start();
-    CHECK(started);
-    if (!started)
-        return;
-    const std::int64_t gone = fixture.addJob("Gone.blend", selfTest / "Eevee.blend", std::string(64, 'c'));
-    std::filesystem::remove(fixture.data / "blobs" / "cc" / std::string(64, 'c'));
-    inspector.inspect(gone);
-    {
-        std::unique_lock lock(mutex);
-        const bool allFinished = changed.wait_for(lock, std::chrono::minutes(5), [&] {
-            return finished.size() == 3;
-        });
-        CHECK(allFinished);
-        if (!allFinished)
-            return;
+TEST_CASE("inspect.py in the real image reports the scene and the missing files" * doctest::test_suite("podman")) {
+    const std::filesystem::path project = std::filesystem::temp_directory_path() / "RendaviaInspectorTest";
+    std::filesystem::remove_all(project);
+    std::filesystem::create_directories(project / "MissingVdb");
+    std::filesystem::copy_file(selfTest / "Cycles.blend", project / "Cycles.blend");
+    std::filesystem::copy_file(selfTest / "MissingVdb" / "MissingVdb.blend", project / "MissingVdb" / "MissingVdb.blend");
+
+    const auto cycles = readReport(inspect(project, "Cycles.blend"));
+    CHECK(cycles);
+    if (cycles) {
+        CHECK(cycles->blendPath == "Cycles.blend");
+        CHECK(cycles->engine == Engine::Cycles);
+        CHECK(cycles->width > 0);
+        CHECK(cycles->missing.empty());
     }
 
-    const auto [cyclesStatus, cyclesJson] = fixture.result(cycles);
-    CHECK(cyclesStatus == JobStatus::Waiting);
-    const auto cyclesReport = readReport(cyclesJson);
-    CHECK(cyclesReport);
-    if (!cyclesReport)
-        return;
-    CHECK(cyclesReport->blendPath == "Cycles.blend");
-    CHECK(cyclesReport->engine == Engine::Cycles);
-    CHECK(cyclesReport->width > 0);
-    CHECK(cyclesReport->missing.empty());
-
-    const auto [vdbStatus, vdbJson] = fixture.result(missingVdb);
-    CHECK(vdbStatus == JobStatus::NeedsFix);
-    const auto vdbReport = readReport(vdbJson);
-    CHECK(vdbReport);
-    if (!vdbReport)
-        return;
-    CHECK(!vdbReport->missing.empty());
-    if (vdbReport->missing.empty())
-        return;
-    CHECK(vdbReport->missing.front().path == "MissingVdb/vdb/smoke_0001.vdb");
-    CHECK(!vdbReport->missing.front().outsideProject);
-
-    CHECK(fixture.result(gone).first == JobStatus::Failed);
-    CHECK(!std::filesystem::exists(fixture.data / "inspect" / std::to_string(cycles)));
+    const auto vdb = readReport(inspect(project, "MissingVdb/MissingVdb.blend"));
+    CHECK(vdb);
+    if (vdb && !vdb->missing.empty()) {
+        CHECK(vdb->missing.front().path == "MissingVdb/vdb/smoke_0001.vdb");
+        CHECK(!vdb->missing.front().outsideProject);
+    } else {
+        CHECK(false);
+    }
+    std::filesystem::remove_all(project);
 }
 
 TEST_CASE("readReport reads enums as strings and refuses unknown fields") {

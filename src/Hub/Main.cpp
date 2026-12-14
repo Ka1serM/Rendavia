@@ -12,7 +12,6 @@
 #include "Hub/Blobs/BlobStore.h"
 #include "Hub/Blobs/JobService.h"
 #include "Hub/Database/SqliteTokenStore.h"
-#include "Hub/Inspect/Inspector.h"
 #include "Hub/Output/OutputStore.h"
 #include "Hub/Scheduler/Scheduler.h"
 #include "Hub/Users/UserService.h"
@@ -28,7 +27,6 @@ struct Config {
     std::string data;
     int port = 0;
     std::string origin;
-    std::string web;
     std::string image;
     std::string downloadKeyFile;
     std::string clientDownloadUrl;
@@ -43,7 +41,6 @@ std::expected<Config, std::string> readConfig() {
     Config config{
         .data = environment("RENDAVIA_DATA", "/srv/rendavia"),
         .origin = environment("RENDAVIA_ORIGIN", ""),
-        .web = environment("RENDAVIA_WEB", ""),
         .image = environment("RENDAVIA_IMAGE", ""),
         .downloadKeyFile = environment("RENDAVIA_DOWNLOAD_KEY_FILE", ""),
         .clientDownloadUrl = environment("RENDAVIA_CLIENT_DOWNLOAD_URL", ""),
@@ -54,7 +51,6 @@ std::expected<Config, std::string> readConfig() {
         return std::unexpected("RENDAVIA_PORT is not a port: " + port);
     const std::pair<const char*, const std::string*> required[] = {
         {"RENDAVIA_ORIGIN", &config.origin},
-        {"RENDAVIA_WEB", &config.web},
         {"RENDAVIA_IMAGE", &config.image},
         {"RENDAVIA_DOWNLOAD_KEY_FILE", &config.downloadKeyFile},
         {"RENDAVIA_CLIENT_DOWNLOAD_URL", &config.clientDownloadUrl},
@@ -90,7 +86,7 @@ int main(int argc, char** argv) {
     if (argc == 3 && std::string_view(argv[1]) == "create-admin")
         return createAdmin(argv[2]);
     if (argc != 1) {
-        std::fprintf(stderr, "Usage: RendaviaHub [create-admin <name>]\n");
+        std::fprintf(stderr, "Usage: rendavia-server [create-admin <name>]\n");
         return 1;
     }
     const auto config = readConfig();
@@ -111,7 +107,6 @@ int main(int argc, char** argv) {
     Server server({
         .port = config->port,
         .origins = {config->origin},
-        .webFolder = config->web,
         .sessions = std::make_shared<SqliteTokenStore>(database),
         .addressHeader = "CF-Connecting-IP",
     });
@@ -129,23 +124,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", served.error().message.c_str());
         return 1;
     }
-    Inspector inspector(path, config->data, [&](const std::int64_t jobId) {
-        server.post([&scheduler, jobId] {
-            scheduler.announceJob(jobId);
-            scheduler.announceOffers();
-        });
-    });
-    if (auto started = inspector.start(); !started) {
-        std::fprintf(stderr, "%s\n", started.error().message.c_str());
-        return 1;
-    }
     BlobStore blobs(database, outputs, config->data);
     if (auto blobsOpened = blobs.open(path); !blobsOpened) {
         std::fprintf(stderr, "%s\n", blobsOpened.error().message.c_str());
         return 1;
     }
     blobs.serve(server);
-    JobService jobs(database, scheduler, inspector, config->image, [] {
+    JobService jobs(database, scheduler, config->image, [] {
         return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     });
     jobs.serve(server);

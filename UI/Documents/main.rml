@@ -4,6 +4,7 @@
     <link type="text/rcss" href="../RmlKit/Styles/window.rcss"/>
     <link type="text/rcss" href="../RmlKit/Styles/window-buttons.rcss"/>
     <link type="text/rcss" href="../Styles/rendavia.rcss"/>
+    <link type="text/rcss" href="../Platform/WindowButtons/style.rcss"/>
     <link type="text/template" href="../RmlKit/Templates/window-buttons-start.rml"/>
     <link type="text/template" href="../RmlKit/Templates/window-buttons-end.rml"/>
 </head>

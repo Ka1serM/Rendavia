@@ -1,0 +1,6 @@
+[Unit]
+Description=Installs the uploaded rendavia-server and its render image and restarts the server
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/rendavia-server-update

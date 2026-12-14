@@ -228,7 +228,7 @@ void NodeService::turnOff() {
 
 void NodeService::connect() {
     status = "Connecting";
-    client = std::make_unique<RmlKit::Rpc::Client>(host.hubUrl);
+    client = std::make_unique<RmlKit::Rpc::Client>(host.serverUrl);
     client->onOpen([this] {
         logIn();
     });

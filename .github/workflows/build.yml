@@ -1,0 +1,244 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  CCACHE_MAX_SIZE: 1G
+  #! Clang's precompiled headers need these.
+  CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+  #! The release of the NoorRay Blender extension that the render image installs.
+  NOORRAY_RELEASE: noorray-0.1.5
+  NOORRAY_ZIP: noorray_blender-0.1.5.zip
+
+jobs:
+  #! The image of the builds, tagged with the hash of its Dockerfile and built only when no image of that hash exists.
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: name
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}/build:${{ hashFiles('.github/docker/build.Dockerfile') }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build the image
+        env:
+          IMAGE: ${{ steps.name.outputs.name }}
+        run: |
+          if docker manifest inspect "$IMAGE" > /dev/null 2>&1; then exit 0; fi
+          docker build -t "$IMAGE" -f .github/docker/build.Dockerfile .github/docker
+          docker push "$IMAGE"
+
+  #! The image that the nodes inspect and render in, tagged with the hash of RenderImage/ and built only when no image of that hash exists; the server gets its digest.
+  render-image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      reference: ${{ steps.push.outputs.reference }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - id: push
+        name: Build and push the render image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/ka1serm/rendavia-render:blender-5.3.1-noorray-0.1.5-${{ hashFiles('RenderImage/**') }}
+        run: |
+          if ! docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            mkdir "$RUNNER_TEMP/noorray"
+            gh release download "$NOORRAY_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$NOORRAY_ZIP" --dir "$RUNNER_TEMP/noorray"
+            docker build --build-context "noorray=$RUNNER_TEMP/noorray" --build-arg "NOORRAY_ZIP=$NOORRAY_ZIP" -t "$IMAGE" RenderImage
+            docker push "$IMAGE"
+          fi
+          digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{.Manifest.Digest}}')
+          echo "reference=ghcr.io/ka1serm/rendavia-render@$digest" >> "$GITHUB_OUTPUT"
+
+  #! Every platform builds with Clang in the image; llvm-mingw cross-compiles the Windows executable.
+  build:
+    name: ${{ matrix.platform }}
+    needs: image
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.image.outputs.name }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows, web]
+    env:
+      PRESET: ${{ matrix.platform }}-release
+      BUILD: /var/tmp/Rendavia/build-${{ matrix.platform }}-release
+    steps:
+      - uses: actions/checkout@v5
+
+      #! The submodule repositories are cached by the commits that the checkout names, so a change fetches only the new commits.
+      - name: Name the submodule commits
+        id: submodules
+        shell: bash
+        run: echo "hash=$(git ls-tree -r HEAD | grep '^160000' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v5
+        with:
+          path: .git/modules
+          key: submodules-${{ runner.os }}-${{ steps.submodules.outputs.hash }}
+          restore-keys: submodules-${{ runner.os }}-
+
+      #! chromium.googlesource.com refuses some of its GitHub mirrors to the runners, so the Dawn dependencies come from GitHub.
+      - name: Check out the submodules
+        shell: bash
+        run: |
+          git config --global url.https://github.com/.insteadOf https://chromium.googlesource.com/external/github.com/
+          git submodule update --init --recursive --depth 1 --jobs 8
+
+      #! NoorRHI finds slangc and the Vulkan headers through VULKAN_SDK.
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.357.0
+          cache: true
+
+      - uses: lukka/get-cmake@latest
+
+      - uses: actions/cache@v5
+        if: matrix.platform == 'web'
+        with:
+          path: |
+            external/RmlKit/external/emsdk/upstream
+            external/RmlKit/external/emsdk/node
+            external/RmlKit/external/emsdk/.emscripten
+          key: emsdk-${{ hashFiles('external/RmlKit/cmake/RmlKit.cmake') }}
+
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.platform }}
+          max-size: ${{ env.CCACHE_MAX_SIZE }}
+
+      - name: Build
+        run: |
+          cmake --preset "$PRESET"
+          cmake --build --preset "$PRESET"
+
+      #! The podman suite needs Podman and the render image, which the runner does not have.
+      - name: Test
+        if: matrix.platform == 'linux'
+        run: '"$BUILD/RendaviaTests" --test-suite-exclude=podman'
+
+      - name: Collect the files
+        shell: bash
+        run: |
+          mkdir dist
+          case "${{ matrix.platform }}" in
+            linux) cp "$BUILD/Rendavia" "$BUILD/rendavia-server" dist ;;
+            windows) cp "$BUILD/Rendavia.exe" dist ;;
+            web)
+              cp "$BUILD"/index.{html,js,wasm,data} "$BUILD/icon.png" dist
+              #! nginx serves the brotli copies from br/ and the gzip copies next to the files.
+              mkdir dist/br
+              for file in index.js index.wasm index.data; do
+                gzip -9 -k "dist/$file"
+                cp "$BUILD/$file.br" "dist/br/$file"
+              done
+              ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: dist
+
+  #! The key of the VPS is restricted to rrsync in ~/srv/web/apps/rendavia; a change of server/ makes a path unit install the server and restart it.
+  deploy:
+    needs: [build, render-image]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+
+      - name: Deploy
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+          IMAGE: ${{ needs.render-image.outputs.reference }}
+        run: |
+          mkdir -p upload/server
+          cp -r dist/web upload/site
+          cp dist/linux/rendavia-server upload/server/rendavia-server
+          printf '%s\n' "$IMAGE" > upload/server/image
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          rsync -rtc --delete-delay --delay-updates --chmod=D755,F644 \
+            -e "ssh -i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes" \
+            upload/ "$DEPLOY_TARGET:"
+
+  #! Each run on main publishes the release of the version in project() of CMakeLists.txt and moves its tag to the commit of the run.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+
+      #! The artifacts lose the executable bit.
+      - name: Pack the release files
+        run: |
+          version=$(sed -nE 's/^project\(Rendavia VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir release
+          cp dist/windows/Rendavia.exe "release/Rendavia-$version-windows-x64.exe"
+          install -m 755 dist/linux/Rendavia "release/Rendavia-$version-linux-x64"
+          install -m 755 dist/linux/rendavia-server "release/rendavia-server-$version-linux-x64"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          notes="Built from $GITHUB_SHA."
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release upload "$tag" release/* --clobber
+            gh release edit "$tag" --notes "$notes"
+          else
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "Rendavia $VERSION" --notes "$notes" --latest
+          fi

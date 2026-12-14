@@ -14,6 +14,7 @@ RUN unzip -q /noorray_blender.zip -x noorray.pyd -d "/opt/blender/${BLENDER_VERS
     && rm /noorray_blender.zip
 
 FROM docker.io/library/debian:13-slim
+LABEL org.opencontainers.image.source=https://github.com/Ka1serM/Rendavia
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libdbus-1-3 libegl1 libgl1 libice6 libsm6 libvulkan1 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
         libx11-6 libxcursor1 libxfixes3 libxi6 libxinerama1 libxkbcommon0 libxrandr2 libxrender1 libxxf86vm1 \

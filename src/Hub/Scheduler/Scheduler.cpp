@@ -10,7 +10,7 @@
 
 #include <monocypher.h>
 
-#include "Hub/Inspect/Inspector.h"
+#include "Hub/Inspect/Report.h"
 #include "RmlKit/Rpc/Password.h"
 
 namespace Rendavia::Hub {
@@ -116,6 +116,18 @@ void Scheduler::serve() {
     });
     server.on<Rendavia::failTask>([this](const NodeCaller& caller, std::int64_t taskId, std::string log) {
         return failTask(caller, taskId, log);
+    });
+    server.on<Rendavia::nextInspection>([this](const NodeCaller& caller) {
+        return nextInspection(caller);
+    });
+    server.on<Rendavia::inspectionHeartbeat>([this](const NodeCaller& caller, std::int64_t jobId) {
+        return inspectionHeartbeat(caller, jobId);
+    });
+    server.on<Rendavia::finishInspection>([this](const NodeCaller& caller, std::int64_t jobId, std::string report) {
+        return finishInspection(caller, jobId, report);
+    });
+    server.on<Rendavia::failInspection>([this](const NodeCaller& caller, std::int64_t jobId, std::string log) {
+        return failInspection(caller, jobId, log);
     });
     server.on<Rendavia::nodes>([this](const AdminCaller& caller) {
         return nodes(caller);
@@ -404,18 +416,10 @@ Result<std::optional<Lease>> Scheduler::lease(const std::int64_t node, const Can
                   .device = candidate.device,
                   .leaseSeconds = leaseSeconds};
     const bool starts = task->integer(5) == integer(JobStatus::Waiting);
-    auto files = query("SELECT f.path, f.hash, b.size, f.executable FROM job_files f JOIN blobs b ON b.hash = f.hash WHERE f.job = ? ORDER BY f.path", job);
+    auto files = jobFiles(job);
     if (!files)
         return std::unexpected(files.error());
-    while (true) {
-        const auto row = files->step();
-        if (!row)
-            return std::unexpected(row.error());
-        if (!*row)
-            break;
-        granted.files.push_back(
-            {.path = std::string(files->text(0)), .hash = std::string(files->text(1)), .size = files->integer(2), .executable = files->integer(3) != 0});
-    }
+    granted.files = std::move(*files);
     if (auto leased = run("UPDATE tasks SET status = ?, node = ?, lease_until = ?, attempts = attempts + 1 WHERE id = ?", integer(TaskStatus::Leased), node,
                           clock() + leaseSeconds, granted.taskId);
         !leased)
@@ -427,16 +431,39 @@ Result<std::optional<Lease>> Scheduler::lease(const std::int64_t node, const Can
     return granted;
 }
 
+Result<std::vector<FileEntry>> Scheduler::jobFiles(const std::int64_t job) {
+    auto files = query("SELECT f.path, f.hash, b.size, f.executable FROM job_files f JOIN blobs b ON b.hash = f.hash WHERE f.job = ? ORDER BY f.path", job);
+    if (!files)
+        return std::unexpected(files.error());
+    std::vector<FileEntry> entries;
+    while (true) {
+        const auto row = files->step();
+        if (!row)
+            return std::unexpected(row.error());
+        if (!*row)
+            return entries;
+        entries.push_back(
+            {.path = std::string(files->text(0)), .hash = std::string(files->text(1)), .size = files->integer(2), .executable = files->integer(3) != 0});
+    }
+}
+
+Result<bool> Scheduler::paused(const std::int64_t node) {
+    auto row = query("SELECT paused FROM nodes WHERE id = ?", node);
+    if (!row)
+        return std::unexpected(row.error());
+    if (auto found = row->step(); !found)
+        return std::unexpected(found.error());
+    return row->integer(0) != 0;
+}
+
 Result<std::optional<Lease>> Scheduler::nextTask(const NodeCaller& caller) {
     const auto node = callerNode(caller);
     if (!node)
         return std::unexpected(node.error());
-    auto paused = query("SELECT paused FROM nodes WHERE id = ?", *node);
-    if (!paused)
-        return std::unexpected(paused.error());
-    if (auto row = paused->step(); !row)
-        return std::unexpected(row.error());
-    if (paused->integer(0) != 0)
+    const auto isPaused = paused(*node);
+    if (!isPaused)
+        return std::unexpected(isPaused.error());
+    if (*isPaused)
         return std::nullopt;
     const auto found = candidates(*node);
     if (!found)
@@ -523,7 +550,143 @@ Result<void> Scheduler::release(const Task& task, const std::string_view log) {
     return setJobStatus(task.job, JobStatus::Failed);
 }
 
+Result<std::optional<Inspection>> Scheduler::nextInspection(const NodeCaller& caller) {
+    const auto node = callerNode(caller);
+    if (!node)
+        return std::unexpected(node.error());
+    const auto isPaused = paused(*node);
+    if (!isPaused)
+        return std::unexpected(isPaused.error());
+    if (*isPaused)
+        return std::nullopt;
+    //! A node may inspect the jobs that it may render, and the jobs of its own owner come first.
+    auto jobs = query("SELECT j.id, j.image_digest, j.blend_path FROM jobs j, nodes n JOIN users u ON u.name = n.owner "
+                      "WHERE n.id = ?1 AND j.status = ?2 "
+                      "AND NOT EXISTS (SELECT 1 FROM job_declines d WHERE d.job = j.id AND d.node = n.id) "
+                      "AND (u.role = ?3 OR n.owner = j.owner OR (j.renderers = ?4 AND n.trusted = 1) "
+                      "OR (j.renderers = ?5 AND EXISTS (SELECT 1 FROM job_chosen c WHERE c.job = j.id AND c.user = n.owner))) "
+                      "ORDER BY n.owner = j.owner DESC, j.id",
+                      *node, integer(JobStatus::Inspecting), integer(Role::Admin), integer(Renderers::Trusted), integer(Renderers::Chosen));
+    if (!jobs)
+        return std::unexpected(jobs.error());
+    std::optional<Inspection> granted;
+    while (!granted) {
+        const auto row = jobs->step();
+        if (!row)
+            return std::unexpected(row.error());
+        if (!*row)
+            return std::nullopt;
+        const auto held = inspections.find(jobs->integer(0));
+        if (held != inspections.end() && held->second.node != 0)
+            continue;
+        granted = Inspection{.jobId = jobs->integer(0),
+                             .imageDigest = std::string(jobs->text(1)),
+                             .files = {},
+                             .blendPath = std::string(jobs->text(2)),
+                             .leaseSeconds = leaseSeconds};
+    }
+    auto files = jobFiles(granted->jobId);
+    if (!files)
+        return std::unexpected(files.error());
+    granted->files = std::move(*files);
+    InspectionLease& lease = inspections[granted->jobId];
+    lease.node = *node;
+    lease.until = clock() + leaseSeconds;
+    return granted;
+}
+
+Result<void> Scheduler::heldInspection(const std::int64_t node, const std::int64_t jobId) {
+    const auto held = inspections.find(jobId);
+    if (held == inspections.end() || held->second.node != node)
+        return fail("lease-lost", "This node no longer holds the inspection.");
+    auto row = query("SELECT status FROM jobs WHERE id = ?", jobId);
+    if (!row)
+        return std::unexpected(row.error());
+    const auto found = row->step();
+    if (!found)
+        return std::unexpected(found.error());
+    if (!*found || row->integer(0) != integer(JobStatus::Inspecting)) {
+        inspections.erase(held);
+        return fail("job-stopped", "The job does not wait for inspection any more.");
+    }
+    return {};
+}
+
+Result<void> Scheduler::inspectionHeartbeat(const NodeCaller& caller, const std::int64_t jobId) {
+    const auto node = callerNode(caller);
+    if (!node)
+        return std::unexpected(node.error());
+    if (auto held = heldInspection(*node, jobId); !held)
+        return held;
+    inspections[jobId].until = clock() + leaseSeconds;
+    return {};
+}
+
+Result<void> Scheduler::finishInspection(const NodeCaller& caller, const std::int64_t jobId, const std::string_view report) {
+    const auto node = callerNode(caller);
+    if (!node)
+        return std::unexpected(node.error());
+    if (auto held = heldInspection(*node, jobId); !held)
+        return held;
+    const auto inspected = readReport(report);
+    if (!inspected)
+        return failInspection(caller, jobId, inspected.error().message);
+    return endInspection(jobId, inspected->missing.empty() ? JobStatus::Waiting : JobStatus::NeedsFix, report);
+}
+
+Result<void> Scheduler::failInspection(const NodeCaller& caller, const std::int64_t jobId, const std::string_view log) {
+    const auto node = callerNode(caller);
+    if (!node)
+        return std::unexpected(node.error());
+    if (auto held = heldInspection(*node, jobId); !held)
+        return held;
+    std::fprintf(stderr, "Inspection of job %lld failed on node %lld:\n%.*s\n", static_cast<long long>(jobId), static_cast<long long>(*node),
+                 static_cast<int>(log.size()), log.data());
+    InspectionLease& lease = inspections[jobId];
+    lease.node = 0;
+    if (++lease.attempts < maxAttempts)
+        return {};
+    return endInspection(jobId, JobStatus::Failed, std::nullopt);
+}
+
+Result<void> Scheduler::endInspection(const std::int64_t jobId, const JobStatus status, const std::optional<std::string_view> report) {
+    inspections.erase(jobId);
+    const bool ends = status == JobStatus::Failed;
+    if (auto updated = run("UPDATE jobs SET status = ?, report = ?, finished = CASE WHEN ? THEN ? ELSE finished END WHERE id = ? AND status = ?",
+                           integer(status), report, ends, clock(), jobId, integer(JobStatus::Inspecting));
+        !updated)
+        return updated;
+    announceJob(jobId);
+    announceOffers();
+    return {};
+}
+
+Result<void> Scheduler::expireInspections() {
+    const std::int64_t now = clock();
+    for (auto lease = inspections.begin(); lease != inspections.end();) {
+        if (lease->second.node == 0 || lease->second.until >= now) {
+            ++lease;
+            continue;
+        }
+        auto row = query("SELECT status FROM jobs WHERE id = ?", lease->first);
+        if (!row)
+            return std::unexpected(row.error());
+        const auto found = row->step();
+        if (!found)
+            return std::unexpected(found.error());
+        if (!*found || row->integer(0) != integer(JobStatus::Inspecting)) {
+            lease = inspections.erase(lease);
+            continue;
+        }
+        lease->second.node = 0;
+        ++lease;
+    }
+    return {};
+}
+
 Result<void> Scheduler::expireLeases() {
+    if (auto expired = expireInspections(); !expired)
+        return expired;
     auto expired = query("SELECT id, job, node, attempts FROM tasks WHERE status = ? AND lease_until < ?", integer(TaskStatus::Leased), clock());
     if (!expired)
         return std::unexpected(expired.error());

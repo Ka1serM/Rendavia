@@ -19,13 +19,17 @@ using namespace RmlKit::UI;
 namespace Rendavia::App {
 
 namespace {
-//! The web page reaches the hub through its own host at /rpc.
-constexpr const char* hubUrl = PLATFORM_WEB ? "/rpc" : "ws://127.0.0.1:9080";
+//! The web page reaches the server through its own host at /rpc.
+#if PLATFORM_WEB
+constexpr const char* serverUrl = "/rpc";
+#else
+constexpr const char* serverUrl = RENDAVIA_SERVER_URL;
+#endif
 }
 
 class App final : public Application {
 public:
-    App() : Application({.id = "dev.marcelk.rendavia", .server = hubUrl, .tray = !PLATFORM_WEB}) {
+    App() : Application({.id = "dev.marcelk.rendavia", .server = serverUrl, .tray = !PLATFORM_WEB}) {
         getRouter().guard([this](const Rml::String& view) {
             return guard(view);
         });
@@ -110,7 +114,7 @@ private:
 #if !PLATFORM_WEB
     Node::NodeService node{this,
                            {.appId = "dev.marcelk.rendavia",
-                            .hubUrl = hubUrl,
+                            .serverUrl = serverUrl,
                             .window = getWindow(),
                             .gpu = getRenderer().getDevice().getInfo().name,
                             .vramBytes = static_cast<std::int64_t>(getRenderer().getDevice().getInfo().memoryBytes),

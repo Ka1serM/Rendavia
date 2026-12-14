@@ -12,7 +12,6 @@
 
 #include "Hub/Blobs/BlobStore.h"
 #include "Hub/Blobs/JobService.h"
-#include "Hub/Inspect/Inspector.h"
 #include "Hub/Output/OutputStore.h"
 #include "Hub/Scheduler/Scheduler.h"
 
@@ -66,12 +65,11 @@ struct Fixture {
     Scheduler scheduler{database, server, [this] {
                             return now;
                         }};
-    Inspector inspector{data / "hub.sqlite", data, [](std::int64_t) {}};
     OutputStore outputs{server, scheduler, data, "https://hub", [this] {
                             return now;
                         }};
     BlobStore blobs{database, outputs, data};
-    JobService jobs{database, scheduler, inspector, "ghcr.io/rendavia@sha256:1", [this] {
+    JobService jobs{database, scheduler, "ghcr.io/rendavia@sha256:1", [this] {
                         return now;
                     }};
     std::unique_ptr<Session> ann = person("ann", Role::User);

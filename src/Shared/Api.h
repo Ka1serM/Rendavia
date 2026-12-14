@@ -104,6 +104,15 @@ struct Lease {
     std::int64_t leaseSeconds = 120;
 };
 
+//! A node runs inspect.py on the project of a job that waits for inspection and sends back the report.
+struct Inspection {
+    std::int64_t jobId = 0;
+    std::string imageDigest;
+    std::vector<FileEntry> files;
+    std::string blendPath;
+    std::int64_t leaseSeconds = 120;
+};
+
 struct UserInfo {
     std::string name;
     Role role = Role::User;
@@ -158,6 +167,11 @@ inline constexpr RmlKit::Method<std::optional<Lease>()> nextTask;
 inline constexpr RmlKit::Method<void(std::int64_t taskId, std::int32_t frame, float progress)> heartbeat;
 inline constexpr RmlKit::Method<void(std::int64_t taskId)> finishTask;
 inline constexpr RmlKit::Method<void(std::int64_t taskId, std::string log)> failTask;
+inline constexpr RmlKit::Method<std::optional<Inspection>()> nextInspection;
+inline constexpr RmlKit::Method<void(std::int64_t jobId)> inspectionHeartbeat;
+//! The report is the JSON line that inspect.py prints after RENDAVIA_REPORT.
+inline constexpr RmlKit::Method<void(std::int64_t jobId, std::string report)> finishInspection;
+inline constexpr RmlKit::Method<void(std::int64_t jobId, std::string log)> failInspection;
 
 inline constexpr RmlKit::Event<JobSummary> jobChanged;
 inline constexpr RmlKit::Event<std::vector<Offer>> offersChanged;

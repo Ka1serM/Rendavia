@@ -7,7 +7,7 @@
 
 #include "Hub/Blobs/BlobStore.h"
 #include "Hub/Blobs/Sql.h"
-#include "Hub/Inspect/Inspector.h"
+#include "Hub/Inspect/Report.h"
 
 namespace Rendavia::Hub {
 
@@ -56,8 +56,8 @@ bool resubmittable(const JobStatus status) {
 
 }
 
-JobService::JobService(Database& database, Scheduler& scheduler, Inspector& inspector, std::string image, std::function<std::int64_t()> clock)
-    : database(database), scheduler(scheduler), inspector(inspector), image(std::move(image)), clock(std::move(clock)) {}
+JobService::JobService(Database& database, Scheduler& scheduler, std::string image, std::function<std::int64_t()> clock)
+    : database(database), scheduler(scheduler), image(std::move(image)), clock(std::move(clock)) {}
 
 void JobService::serve(RmlKit::Rpc::Server& server) {
     server.on<Rendavia::createJob>([this](const PersonCaller& caller, std::string name, std::vector<FileEntry> files, std::string blendPath,
@@ -116,7 +116,6 @@ Result<std::int64_t> JobService::createJob(const PersonCaller& caller, const std
         return std::unexpected(counted.error());
     if (auto committed = transaction.commit(); !committed)
         return std::unexpected(committed.error());
-    inspector.inspect(id);
     scheduler.announceJob(id);
     return id;
 }
@@ -290,7 +289,6 @@ Result<void> JobService::resubmitJob(const PersonCaller& caller, const std::int6
         return reset;
     if (auto committed = transaction.commit(); !committed)
         return committed;
-    inspector.inspect(id);
     announce(id);
     return {};
 }

@@ -34,7 +34,7 @@ RenderLoop::~RenderLoop() = default;
 void RenderLoop::start() {
     running = true;
     nextRequest = {};
-    if (!task && !cleaning) {
+    if (!task && !inspection && !cleaning) {
         cleaning = true;
         Dispatcher::run([weak = std::weak_ptr(self), folder = workFolder(settings)](std::stop_token) {
             std::error_code error;
@@ -67,6 +67,8 @@ void RenderLoop::stop() {
     running = false;
     if (task)
         task->cancel();
+    if (inspection)
+        inspection->cancel();
 }
 
 void RenderLoop::tick() {
@@ -75,8 +77,38 @@ void RenderLoop::tick() {
         task->tick(now);
         return;
     }
+    if (inspection) {
+        inspection->tick(now);
+        return;
+    }
     if (running && !requesting && !cleaning && now >= nextRequest)
+        requestInspection();
+}
+
+//! An inspection comes before a render task, because a job cannot be offered before a node inspected it.
+void RenderLoop::requestInspection() {
+    requesting = true;
+    client.call<Rendavia::nextInspection>({}, [weak = std::weak_ptr(self)](Result<std::optional<Inspection>> granted) {
+        if (const auto loop = weak.lock())
+            (*loop)->receivedInspection(std::move(granted));
+    });
+}
+
+void RenderLoop::receivedInspection(Result<std::optional<Inspection>> granted) {
+    if (!granted || !*granted || !running) {
+        if (!granted)
+            std::fprintf(stderr, "No inspection: %s\n", granted.error().message.c_str());
         requestTask();
+        return;
+    }
+    requesting = false;
+    inspection = std::make_unique<InspectTask>(client, cache, std::move(**granted), settings.memoryMegabytes, workFolder(settings), [weak = std::weak_ptr(self)] {
+        Dispatcher::postUi([weak] {
+            if (const auto loop = weak.lock())
+                (*loop)->taskEnded();
+        });
+    });
+    inspection->start();
 }
 
 void RenderLoop::requestTask() {
@@ -110,6 +142,7 @@ void RenderLoop::received(Result<std::optional<Lease>> lease) {
 
 void RenderLoop::taskEnded() {
     task.reset();
+    inspection.reset();
     nextRequest = {};
 }
 

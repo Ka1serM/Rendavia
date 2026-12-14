@@ -1,0 +1,24 @@
+[Unit]
+Description=Rendavia server, the WebSocket and the downloads behind https://render.marcelk.dev
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rendavia
+Group=rendavia
+EnvironmentFile=/etc/rendavia/rendavia-server.env
+EnvironmentFile=/var/lib/rendavia/image.env
+ExecStart=/opt/rendavia/rendavia-server
+WorkingDirectory=/var/lib/rendavia
+Restart=on-failure
+RestartSec=2
+#! The server runs no containers; the nodes inspect and render the jobs.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rendavia
+PrivateTmp=yes
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

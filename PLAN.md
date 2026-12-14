@@ -19,7 +19,7 @@ Everything is C++23 on RmlKit: the web client, the desktop client, and the hub. 
 | Node identity | An EdDSA key pair (Monocypher) on each node. The admin approves each node once. Each connection signs a challenge. |
 | Rendering | `podman run` of the render image, with no network, a read-only root, and the GPU through CDI. The file renders as it is; only the output path changes. |
 | Image | `ghcr.io/ka1serm/rendavia-render:blender-<version>-noorray-<version>`, pulled by digest. The hub decides the digest. |
-| Inspection | `inspect.py` in the render image, run by the hub with no GPU and no network. |
+| Inspection | `inspect.py` in the render image, run by a node with no GPU and no network. The hub runs no containers. |
 | Splitting | Image sequences split into frame chunks over many nodes. Video output is one task. |
 | Output | Each output file goes to the hub at once. The hub writes one store-mode zip64 when the job is done. |
 | Node requirements | Linux: Podman 5+ and nvidia-container-toolkit with CDI. Windows: Podman with its WSL2 machine and CDI inside it. |
@@ -38,7 +38,7 @@ New:
 | SQLite (amalgamation) | hub | the database |
 | Mbed TLS 3.6 LTS | desktop | `wss://` in IXWebSocket |
 | libzip + zlib | hub | the output zip |
-| reproc++ | hub, desktop | run `podman`, read its output |
+| reproc++ | desktop | run `podman`, read its output |
 | glaze | hub, desktop | JSON from `inspect.py` and `podman --format json` into plain structs, without exceptions |
 | doctest | tests | unit and end-to-end tests, with `DOCTEST_CONFIG_NO_EXCEPTIONS` |
 
@@ -54,13 +54,14 @@ Not used: nginx, Python services, OpenSSL, FFmpeg, Tailscale, OS notifications, 
         │                          │  submit, download, and node mode (tray)
         └──── wss + https ─────────┤
                                    ▼
-             cloudflared → RendaviaHub (VPS, 127.0.0.1:9080)
-                           ├─ RPC (RmlKit Server on libhv)
-                           ├─ HTTP: /  (web build), /files/<token> (downloads with Range)
-                           ├─ SQLite  /srv/rendavia/rendavia.sqlite
-                           ├─ Blobs   /srv/rendavia/blobs/<aa>/<hash>
-                           ├─ Output  /srv/rendavia/outputs/<job>/...  and  /srv/rendavia/zips/<job>.zip
-                           └─ podman  (inspection only, CPU)
+             cloudflared → nginx: /  (web build from ~/srv/web/apps/rendavia/site)
+                           └─ /rpc, /files/ → rendavia-server (VPS, 127.0.0.1:9081)
+                                ├─ RPC (RmlKit Server on libhv)
+                                ├─ HTTP: /files/<token> (downloads with Range)
+                                ├─ SQLite  /var/lib/rendavia/data/hub.sqlite
+                                ├─ Blobs   /var/lib/rendavia/data/blobs/<aa>/<hash>
+                                └─ Output  /var/lib/rendavia/data/outputs/<job>/...  and  zips/<job>.zip
+ The nodes inspect and render the jobs in podman; the server runs no containers.
 ```
 
 ## 4. Repository layout
@@ -68,26 +69,26 @@ Not used: nginx, Python services, OpenSSL, FFmpeg, Tailscale, OS notifications, 
 ```
 Rendavia/
 ├── AGENTS.md                 copy of the RmlKit rules plus the Rendavia rules in section 9
-├── CMakeLists.txt            targets: Rendavia (desktop + web), RendaviaHub, RendaviaTests, rendavia_image
+├── CMakeLists.txt            targets: Rendavia (desktop + web), rendavia-server, RendaviaTests, rendavia_image
 ├── CMakePresets.json         linux-release, windows-release, web-release, and the -relwithdebinfo presets
 ├── external/                 RmlKit (submodule), sqlite, libzip, zlib, reproc, glaze, doctest
 ├── src/
 │   ├── Shared/               used by every target
 │   │   ├── Api.h             types, methods, events, protocol version
 │   │   ├── Roles.h
-│   │   └── Podman/           PodmanRunner, image and run options (hub and desktop only)
+│   │   └── Podman/           PodmanRunner, image and run options (desktop only)
 │   ├── Hub/
 │   │   ├── Main.cpp
 │   │   ├── Database/         Database, Statement, Migrations, SqliteTokenStore
 │   │   ├── Users/            accounts, login, admin methods
 │   │   ├── Blobs/            BlobStore, projects, manifests
-│   │   ├── Inspect/          runs inspect.py, stores the report
+│   │   ├── Inspect/          reads the report that a node sends
 │   │   ├── Scheduler/        jobs, tasks, leases, offers, nodes
 │   │   └── Output/           output files, zip, signed download links, HTTP routes
 │   └── App/
 │       ├── App.cpp           the Application, router, guards
 │       ├── Views/            one C++ class per view group (Login, Jobs, Upload, Admin)
-│       └── Node/             desktop only: NodeService, BlobCache, Workspace, RenderTask, Progress, SelfTest, Setup
+│       └── Node/             desktop only: NodeService, BlobCache, Workspace, InspectTask, RenderTask, Progress, SelfTest, Setup
 ├── UI/
 │   ├── Documents/main.rml
 │   └── Views/                login, change-password, jobs, job, upload, node, node-setup, admin-users, admin-nodes, admin-jobs
@@ -96,7 +97,7 @@ Rendavia/
 │   ├── inspect.py
 │   └── SelfTest/             one small .blend per engine
 ├── Tests/                    doctest: unit tests and the end-to-end test
-└── deploy/                   rendavia-hub.service, cloudflared ingress example
+└── deploy/                   rendavia-server.service, the update path unit, nginx.conf, setup-vps.sh
 ```
 
 ## 5. Contracts
@@ -218,6 +219,8 @@ Methods and events (one `inline constexpr RmlKit::Method<...>` or `RmlKit::Event
 | | `std::optional<Lease> nextTask()` | node |
 | | `void heartbeat(std::int64_t taskId, std::int32_t frame, float progress)` | node |
 | | `void finishTask(std::int64_t taskId)`, `void failTask(std::int64_t taskId, std::string log)` | node |
+| | `std::optional<Inspection> nextInspection()`, `void inspectionHeartbeat(std::int64_t jobId)` | node |
+| | `void finishInspection(std::int64_t jobId, std::string report)`, `void failInspection(std::int64_t jobId, std::string log)` | node |
 
 | Event | Payload | Sent to |
 |---|---|---|
@@ -282,9 +285,9 @@ the `users` row, at save and at find.
 
 ### 5.4 HTTP contract
 
-- `GET /` and every other path that is not `/rpc` or `/files/`: the static web build from the hub's web folder,
+- `GET /` and every other path that is not `/rpc` or `/files/`: nginx serves the static web build,
   `.br` when the browser accepts it, with `Cross-Origin-Opener-Policy: same-origin` and
-  `Cross-Origin-Embedder-Policy: require-corp`.
+  `Cross-Origin-Embedder-Policy: require-corp`. The server does not serve it.
 - `GET /files/<token>`: a download with `Range` support. The token is
   `base64url(jobId | path | expiry) . base64url(keyed BLAKE2b of that)` with a key from `RENDAVIA_DOWNLOAD_KEY_FILE`.
   It is good for 10 minutes. The hub sets `Content-Disposition: attachment`.
@@ -292,9 +295,9 @@ the `users` row, at save and at find.
 ### 5.5 Hub configuration
 
 Environment variables, set by the systemd unit: `RENDAVIA_DATA` (default `/srv/rendavia`), `RENDAVIA_PORT`
-(default 9080), `RENDAVIA_ORIGIN` (`https://render.marcelk.dev`), `RENDAVIA_WEB` (folder of the web build),
-`RENDAVIA_IMAGE` (`ghcr.io/ka1serm/rendavia-render@sha256:...`), `RENDAVIA_DOWNLOAD_KEY_FILE`,
-`RENDAVIA_CLIENT_DOWNLOAD_URL`. One command: `RendaviaHub create-admin <name>` prints a password.
+(default 9080, 9081 on the VPS), `RENDAVIA_ORIGIN` (`https://render.marcelk.dev`),
+`RENDAVIA_IMAGE` (`ghcr.io/ka1serm/rendavia-render@sha256:...`, the image that the nodes use), `RENDAVIA_DOWNLOAD_KEY_FILE`,
+`RENDAVIA_CLIENT_DOWNLOAD_URL`. One command: `rendavia-server create-admin <name>` prints a password.
 
 ## 6. Workstreams
 
@@ -308,7 +311,7 @@ It does not edit files that another workstream owns. It finishes only when its "
   `src/Shared/Roles.h`, `src/Hub/Database/Migrations.*`, every empty folder of section 4 with a stub that compiles.
 - Adds the RmlKit submodule (`https://github.com/Ka1serM/RmlKit.git`) and the new dependencies as submodules,
   pinned to release tags.
-- Done when: `linux-release`, `windows-release` and `web-release` configure and build; `RendaviaHub` starts and
+- Done when: `linux-release`, `windows-release` and `web-release` configure and build; `rendavia-server` starts and
   answers `hello`; the web build opens and shows an empty login view.
 
 ### Wave 1 (parallel)
@@ -340,7 +343,7 @@ Rendavia workstreams:
 |---|---|---|---|---|
 | H2 | Users and admin | H1, R5 | `src/Hub/Users/` | All session and admin methods; `create-admin`; forced password change; rate limit on `logIn` per IP (`CF-Connecting-IP`) and per name; doctest. |
 | H3 | Blobs and jobs | H1, R6 | `src/Hub/Blobs/` | `missingBlobs`, blob upload with hash check, `createJob`, `myJobs`, `job`, `cancelJob`, `resubmitJob`, reference counts and cleanup of unused blobs. |
-| H4 | Inspection | H1, P1, I1 | `src/Hub/Inspect/` | A new job is copied into a temporary project folder, inspected in the image, and set to `Waiting` or `NeedsFix` with the report. |
+| H4 | Inspection | H1, P1, I1 | `src/Hub/Inspect/`, `src/App/Node/InspectTask.*` | A node leases a new job with `nextInspection`, inspects it in the image, and the hub sets it to `Waiting` or `NeedsFix` with the report; three failed inspections fail the job. |
 | H5 | Scheduler and nodes | H1, R5 | `src/Hub/Scheduler/` | Node registration, approval, challenge login, capabilities, offers (permission plus capability match), accept and decline, task split (image sequence: chunks of `max(1, frames / approved nodes)` capped at 25 frames; video: one task), leases, heartbeats, expiry back to `Queued`, 3 attempts per task, `jobChanged` and `offersChanged`. doctest for every rule. |
 | C1 | Client shell | C0, R2, R5 | `src/App/App.cpp`, `src/App/Views/Login*`, `src/App/Views/Jobs*`, `UI/Documents/`, `UI/Views/login.rml`, `change-password.rml`, `jobs.rml`, `job.rml` | Login, forced password change, job list and job detail with live progress through `follow<jobChanged>`, version check through `hello`. |
 | N3 | Node setup and self-test | P1, I1 | `src/App/Node/Setup*`, `SelfTest*`, `UI/Views/node-setup.rml` | The app checks Podman, the CDI GPU and the image, shows each missing step to the user, and renders the self-test scenes to make the capability list. |
@@ -360,7 +363,7 @@ Rendavia workstreams:
 | Id | Workstream | Needs | Owns | Done when |
 |---|---|---|---|---|
 | E1 | End-to-end test | all | `Tests/EndToEnd*` | One doctest starts a hub on a temporary data folder, logs in a user, uploads the self-test project, registers and approves a node, renders with the real image, and downloads and checks the zip. |
-| D1 | Deploy and packaging | all | `deploy/`, CPack in `CMakeLists.txt` | The hub runs as `rendavia-hub.service` behind cloudflared; the image is on ghcr.io; CPack makes the Windows ZIP and the Linux TGZ; a client with an old protocol version shows "update required". |
+| D1 | Deploy and packaging | all | `deploy/`, CPack in `CMakeLists.txt` | The server runs as `rendavia-server.service` behind nginx and cloudflared; the image is on ghcr.io; CPack makes the Windows ZIP and the Linux TGZ; a client with an old protocol version shows "update required". |
 
 ## 7. Merge order
 

@@ -12,13 +12,11 @@
 
 namespace Rendavia::Hub {
 
-class Inspector;
-
 class JobService final {
 public:
     static constexpr std::size_t maxNameLength = 200;
 
-    JobService(Database& database, Scheduler& scheduler, Inspector& inspector, std::string image, std::function<std::int64_t()> clock);
+    JobService(Database& database, Scheduler& scheduler, std::string image, std::function<std::int64_t()> clock);
 
     void serve(RmlKit::Rpc::Server& server);
 
@@ -46,7 +44,6 @@ private:
 
     Database& database;
     Scheduler& scheduler;
-    Inspector& inspector;
     std::string image;
     std::function<std::int64_t()> clock;
 };

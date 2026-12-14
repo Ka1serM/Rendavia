@@ -15,7 +15,6 @@ namespace Rendavia::Node {
 
 struct SelfTestOptions {
     std::string image;
-    std::filesystem::path scenes;
     std::filesystem::path workFolder;
     std::uint32_t memoryMegabytes = 0;
 };

@@ -6,7 +6,6 @@
 #include <stop_token>
 #include <utility>
 
-#include <SDL3/SDL_filesystem.h>
 
 #include "App/Node/SelfTest.h"
 #include "RmlKit/UI/Backend/Dispatcher.h"
@@ -88,11 +87,6 @@ void SetupView::pull() {
 void SetupView::selfTest() {
     if (busy() || !report().ready)
         return;
-    const char* base = SDL_GetBasePath();
-    if (!base) {
-        error = SDL_GetError();
-        return;
-    }
     std::error_code tempError;
     const std::filesystem::path temp = std::filesystem::temp_directory_path(tempError);
     if (tempError) {
@@ -102,7 +96,7 @@ void SetupView::selfTest() {
     busy = true;
     error = "";
     SelfTestOptions options{
-        .image = image(), .scenes = std::filesystem::path(base) / "SelfTest", .workFolder = temp / "rendavia-self-test", .memoryMegabytes = memoryMegabytes};
+        .image = image(), .workFolder = temp / "rendavia-self-test", .memoryMegabytes = memoryMegabytes};
     Dispatcher::run([this, options = std::move(options)](std::stop_token stop) {
         auto result = runSelfTest(options, stop, [this](Shared::OutputStream, std::string_view text) {
             showLine(text);

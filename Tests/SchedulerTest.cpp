@@ -129,6 +129,13 @@ struct Fixture {
         return id;
     }
 
+    std::int64_t inspecting(const std::string& owner, Renderers renderers) {
+        const std::int64_t id = job(owner, renderers, {});
+        ensure(database.execute("UPDATE jobs SET status = " + std::to_string(static_cast<int>(JobStatus::Inspecting)) +
+                                ", report = NULL WHERE id = " + std::to_string(id)));
+        return id;
+    }
+
     std::int64_t integer(const std::string& sql) {
         auto statement = database.prepare(sql);
         ensure(statement);
@@ -389,4 +396,82 @@ TEST_CASE("the admin sees each node with its capabilities and whether it is onli
     CHECK((*all)[0].state == NodeState::Approved);
     hub.now += Scheduler::onlineSeconds + 1;
     CHECK_FALSE((*hub.scheduler.nodes(hub.admin()))[0].online);
+}
+
+TEST_CASE("a node inspects the jobs it may render, the jobs of its owner first") {
+    Fixture hub;
+    const Node bob = hub.node("bob", 1);
+    const Node cid = hub.node("cid", 2);
+    const std::int64_t cidJob = hub.inspecting("cid", Renderers::AdminOnly);
+    const std::int64_t bobJob = hub.inspecting("bob", Renderers::AdminOnly);
+
+    auto granted = hub.scheduler.nextInspection(bob.caller());
+    ensure(granted);
+    CHECK(granted->has_value());
+    CHECK((*granted)->jobId == bobJob);
+    CHECK((*granted)->files.size() == 1);
+    CHECK(!*hub.scheduler.nextInspection(bob.caller()));
+
+    granted = hub.scheduler.nextInspection(cid.caller());
+    ensure(granted);
+    CHECK((*granted)->jobId == cidJob);
+
+    ensure(hub.scheduler.setPaused(bob.caller(), true));
+    CHECK(!*hub.scheduler.nextInspection(bob.caller()));
+}
+
+TEST_CASE("an inspection report makes the job wait or need a fix") {
+    Fixture hub;
+    const Node bob = hub.node("bob", 1);
+    const Node cid = hub.node("cid", 2);
+    const std::int64_t first = hub.inspecting("bob", Renderers::AdminOnly);
+    const std::int64_t second = hub.inspecting("bob", Renderers::AdminOnly);
+    ensure(hub.scheduler.nextInspection(bob.caller()));
+
+    const std::string clean = R"({"blendPath":"a.blend","engine":"Cycles","frameStart":1,"frameEnd":2,"frameStep":1,"width":8,"height":8,"outputFormat":"PNG","video":false,"missing":[]})";
+    CHECK(hub.scheduler.finishInspection(cid.caller(), first, clean).error().code == "lease-lost");
+    ensure(hub.scheduler.finishInspection(bob.caller(), first, clean));
+    CHECK(hub.status(first) == JobStatus::Waiting);
+    CHECK(hub.offerIds(bob) == std::vector<std::int64_t>{first});
+
+    ensure(hub.scheduler.nextInspection(bob.caller()));
+    const std::string missing = R"({"blendPath":"a.blend","engine":"Cycles","frameStart":1,"frameEnd":2,"frameStep":1,"width":8,"height":8,"outputFormat":"PNG","video":false,"missing":[{"path":"x.vdb","absolute":false,"outsideProject":false}]})";
+    ensure(hub.scheduler.finishInspection(bob.caller(), second, missing));
+    CHECK(hub.status(second) == JobStatus::NeedsFix);
+}
+
+TEST_CASE("an inspection fails the job after three attempts and an expired lease frees it") {
+    Fixture hub;
+    const Node bob = hub.node("bob", 1);
+    const std::int64_t id = hub.inspecting("bob", Renderers::AdminOnly);
+
+    ensure(hub.scheduler.nextInspection(bob.caller()));
+    hub.now += Scheduler::leaseSeconds - 1;
+    ensure(hub.scheduler.inspectionHeartbeat(bob.caller(), id));
+    hub.now += Scheduler::leaseSeconds - 1;
+    ensure(hub.scheduler.expireLeases());
+    CHECK(!*hub.scheduler.nextInspection(bob.caller()));
+    hub.now += 2;
+    ensure(hub.scheduler.expireLeases());
+    CHECK(hub.scheduler.inspectionHeartbeat(bob.caller(), id).error().code == "lease-lost");
+
+    for (int attempt = 0; attempt < Scheduler::maxAttempts; ++attempt) {
+        const auto granted = hub.scheduler.nextInspection(bob.caller());
+        ensure(granted);
+        CHECK(granted->has_value());
+        CHECK(hub.status(id) == JobStatus::Inspecting);
+        ensure(hub.scheduler.failInspection(bob.caller(), id, "no report"));
+    }
+    CHECK(hub.status(id) == JobStatus::Failed);
+    CHECK(!*hub.scheduler.nextInspection(bob.caller()));
+}
+
+TEST_CASE("an invalid report counts as a failed inspection") {
+    Fixture hub;
+    const Node bob = hub.node("bob", 1);
+    const std::int64_t id = hub.inspecting("bob", Renderers::AdminOnly);
+    ensure(hub.scheduler.nextInspection(bob.caller()));
+    ensure(hub.scheduler.finishInspection(bob.caller(), id, R"({"extra":1})"));
+    CHECK(hub.status(id) == JobStatus::Inspecting);
+    CHECK(hub.scheduler.nextInspection(bob.caller())->has_value());
 }

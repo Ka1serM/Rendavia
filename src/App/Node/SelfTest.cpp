@@ -2,8 +2,10 @@
 
 #include <array>
 #include <format>
+#include <fstream>
 #include <system_error>
 
+#include "RmlKit/UI/Backend/EmbeddedResources.h"
 #include "RmlKit/Core/Utf8Path.h"
 
 namespace Rendavia::Node {
@@ -60,13 +62,16 @@ std::expected<void, Error> resetFolder(const fs::path& folder) {
     return {};
 }
 
-std::expected<void, Error> copyScenes(const SelfTestOptions& options, const fs::path& project) {
+std::expected<void, Error> writeScenes(const fs::path& project) {
     if (auto reset = resetFolder(project); !reset)
         return reset;
-    std::error_code error;
-    fs::copy(options.scenes, project, fs::copy_options::recursive, error);
-    if (error)
-        return fail("self-test-scenes", std::format("The self-test scenes in {} cannot be copied: {}", RmlKit::Core::utf8(options.scenes), error.message()));
+    for (const std::string& scene : RmlKit::UI::EmbeddedResources::files("SelfTest")) {
+        const fs::path file = project / scene;
+        std::ofstream stream(file, std::ios::binary);
+        const std::string_view bytes = RmlKit::UI::EmbeddedResources::read("SelfTest/" + scene);
+        if (!stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size())))
+            return fail("self-test-scenes", std::format("The self-test scene {} cannot be written", RmlKit::Core::utf8(file)));
+    }
     return {};
 }
 
@@ -99,8 +104,8 @@ std::expected<bool, Error> renders(const SelfTestOptions& options, Capability ca
 }
 
 std::expected<std::vector<Capability>, Error> runSelfTest(const SelfTestOptions& options, std::stop_token stop, const Shared::LineHandler& lines) {
-    if (auto copied = copyScenes(options, options.workFolder / "project"); !copied)
-        return std::unexpected(copied.error());
+    if (auto written = writeScenes(options.workFolder / "project"); !written)
+        return std::unexpected(written.error());
     std::vector<Capability> capabilities;
     for (const Capability capability : candidates) {
         if (stop.stop_requested())

@@ -1,7 +1,7 @@
 [submodule "external/RmlKit"]
 	path = external/RmlKit
 	url = https://github.com/Ka1serM/RmlKit.git
-	branch = noorray-support
+	branch = main
 [submodule "external/libzip"]
 	path = external/libzip
 	url = https://github.com/nih-at/libzip.git

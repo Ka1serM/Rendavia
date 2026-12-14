@@ -37,7 +37,7 @@ struct OfferRow {
 
 struct NodeHost {
     Rml::String appId;
-    Rml::String hubUrl;
+    Rml::String serverUrl;
     SDL_Window* window = nullptr;
     Rml::String gpu;
     std::int64_t vramBytes = 0;
