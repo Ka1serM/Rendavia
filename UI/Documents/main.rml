@@ -16,7 +16,7 @@
         <div class="title-right"><template src="rmlkit-window-buttons-end"/></div>
     </header>
     <div class="content flex flex-col items-center justify-center p-6" data-if="updateRequired">
-        <card title="Update required" description="This version of Rendavia is too old for the hub. Download the new version to continue." class="flex flex-col gap-4 w-90 box-border">
+        <card title="Update required" description="This version of Rendavia is too old for the hub. Download the new version to continue." class="form-card flex flex-col gap-4">
             <btn variant="primary" icon="download" data-event-click="openDownloadPage()">Download Rendavia</btn>
             <p class="text-muted text-sm" data-if="linkError != ''">{{ linkError }}</p>
         </card>

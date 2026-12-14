@@ -1,6 +1,6 @@
 <div id="job" class="view page-scroll" nav="home">
     <div class="content-page">
-        <btn size="small" variant="ghost" icon="arrow-left" class="mb-4" data-event-click="showJobs()">Home</btn>
+        <div class="flex mb-4"><btn size="small" variant="ghost" icon="arrow-left" data-event-click="showJobs()">Home</btn></div>
         <p class="text-muted" data-if="job.loading && !job.ready">Loading</p>
         <div class="alert danger" data-if="job.error != ''"><p class="alert-title">{{ job.error }}</p></div>
         <div data-if="job.ready">
@@ -16,7 +16,7 @@
             <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != '' || resubmitting.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}{{ resubmitting.error }}</p></div>
             <section class="content-section">
                 <div class="content-section-head"><h3 class="content-section-title">Progress</h3><span class="text-muted text-sm">{{ currentJob.frames }} frames</span></div>
-                <progress data-attr-value="currentJob.progress"/>
+                <progress class="w-full" data-attr-value="currentJob.progress"/>
             </section>
             <section class="content-section">
                 <div class="content-section-head"><h3 class="content-section-title">Scene</h3></div>

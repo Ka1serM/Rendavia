@@ -8,19 +8,20 @@
             <div class="table" data-if="allJobRows.size > 0">
                 <div class="table-head">
                     <span class="flex-1">Name</span>
-                    <span class="w-32">Owner</span>
+                    <span class="w-32 phone-hide">Owner</span>
                     <span class="w-32">Status</span>
-                    <span class="w-40">Frames</span>
+                    <span class="w-40 phone-hide">Frames</span>
                 </div>
                 <div data-for="row : allJobRows">
-                    <div class="table-row flex items-center gap-4" data-event-click="openJob(row.job.id)">
-                        <div class="flex-1 flex flex-col">
+                    <div class="table-row job-row flex items-center gap-4" data-event-click="openJob(row.job.id)">
+                        <div class="flex-1 min-w-0 flex flex-col">
                             <span class="truncate font-medium">{{ row.job.name }}</span>
                             <span class="text-muted text-sm">{{ row.job.created }}</span>
+                            <span class="text-muted text-sm phone-only">{{ row.owner }}, frame {{ row.job.frames }}</span>
                         </div>
-                        <span class="w-32 truncate">{{ row.owner }}</span>
+                        <span class="w-32 truncate phone-hide">{{ row.owner }}</span>
                         <span class="w-32"><span data-attr-class="'badge ' + row.job.tone">{{ row.job.status }}</span></span>
-                        <div class="w-40 flex flex-col gap-1">
+                        <div class="w-40 flex flex-col gap-1 phone-hide">
                             <progress data-attr-value="row.job.progress"/>
                             <span class="text-muted text-sm">{{ row.job.frames }}</span>
                         </div>

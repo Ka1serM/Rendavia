@@ -3,14 +3,16 @@
         <section class="content-section" data-if="desktop">
             <div class="content-section-head"><h3 class="content-section-title">This PC</h3></div>
             <card>
-                <div class="flex items-center gap-4">
+                <div class="flex items-center gap-4 phone-wrap">
                     <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-monitor.svg"/></div>
                     <div class="flex-1 min-w-0">
                         <p class="font-medium">Render for your friends</p>
                         <p class="text-muted text-sm">Lend this GPU to your friends. Renders run in a sealed container without network.</p>
                     </div>
-                    <btn size="small" icon="settings" data-event-click="showView('node')">Settings</btn>
-                    <label class="toggle"><input type="checkbox" data-attrif-checked="renderHere" data-attrif-disabled="registeringNode.pending" data-event-change="setRenderHere(ev.checked)"/><span class="toggle-knob"></span></label>
+                    <div class="flex items-center gap-4 phone-full">
+                        <btn size="small" icon="settings" data-event-click="showView('node')">Settings</btn>
+                        <label class="toggle"><input type="checkbox" data-attrif-checked="renderHere" data-attrif-disabled="registeringNode.pending" data-event-change="setRenderHere(ev.checked)"/><span class="toggle-knob"></span></label>
+                    </div>
                 </div>
                 <div class="flex items-center gap-3" data-if="renderHere">
                     <span class="flex-1 text-muted text-sm">{{ nodeStatus }}</span>
@@ -50,14 +52,16 @@
                     <btn size="small" variant="primary" icon="download" data-if="row.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadZip(row.id)">Download zip</btn>
                 </div>
                 <div class="item job-drop file-drop" data-event-filedrop="dropUpload()">
-                    <div class="flex-1 min-w-0 flex items-center gap-4" data-if="uploadStep == 0">
+                    <div class="flex-1 min-w-0 flex items-center gap-4 phone-wrap" data-if="uploadStep == 0">
                         <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
-                        <div class="item-text">
+                        <div class="item-text flex-1 min-w-0">
                             <p class="item-title">New job</p>
                             <p class="item-detail">Drop a .blend file or a project folder here. It renders with the settings in the file.</p>
                         </div>
-                        <btn size="small" variant="primary" icon="upload" data-event-click="pickBlend()">Upload file</btn>
-                        <btn size="small" icon="folder" data-event-click="pickFolder()">Choose folder</btn>
+                        <div class="flex items-center gap-2 phone-full">
+                            <btn size="small" variant="primary" icon="upload" data-event-click="pickBlend()">Upload file</btn>
+                            <btn size="small" icon="folder" data-event-click="pickFolder()">Choose folder</btn>
+                        </div>
                     </div>
                     <div class="flex-1 flex items-center gap-2" data-if="uploadStep == 1"><spinner/><span class="text-muted">Looking for .blend files</span></div>
                     <div class="flex-1 flex flex-col gap-3" data-if="uploadStep == 2">
@@ -83,7 +87,7 @@
         <section class="content-section" data-if="isAdmin">
             <div class="content-section-head"><h3 class="content-section-title">Network</h3></div>
             <card>
-                <div class="flex items-center gap-4">
+                <div class="flex items-center gap-4 phone-wrap">
                     <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-hard-drive.svg"/></div>
                     <div class="flex-1 min-w-0">
                         <p class="font-medium">Render nodes</p>
@@ -91,7 +95,7 @@
                         <p class="text-muted text-sm" data-if="nodeRows.size == 1">One PC renders for this network.</p>
                         <p class="text-muted text-sm" data-if="nodeRows.size > 1">{{ nodeRows.size }} PCs render for this network.</p>
                     </div>
-                    <btn size="small" icon="settings" data-event-click="showView('admin-nodes')">Manage</btn>
+                    <div class="flex phone-full"><btn size="small" icon="settings" data-event-click="showView('admin-nodes')">Manage</btn></div>
                 </div>
                 <div class="alert danger" data-if="nodes.error != '' || settingNodeState.error != ''"><p class="alert-title">{{ nodes.error }}{{ settingNodeState.error }}</p></div>
                 <div class="item-group" data-if="nodeRows.size > 0">

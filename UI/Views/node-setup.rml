@@ -1,6 +1,6 @@
 <div id="node-setup" class="view page-scroll" nav="node">
     <div class="content-page">
-        <btn size="small" variant="ghost" icon="arrow-left" class="mb-4" data-event-click="showView('node')">This PC</btn>
+        <div class="flex mb-4"><btn size="small" variant="ghost" icon="arrow-left" data-event-click="showView('node')">This PC</btn></div>
         <div class="content-page-head">
             <div class="content-page-head-text"><h1 class="page-title">Setup</h1><p class="page-subtitle">Image: {{ setupImage }}</p></div>
             <div class="content-page-actions">
