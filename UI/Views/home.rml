@@ -16,6 +16,11 @@
                     <span class="flex-1 text-muted text-sm">{{ nodeStatus }}</span>
                 </div>
                 <div class="alert danger" data-if="registeringNode.error != '' || nodeError != ''"><p class="alert-title">{{ registeringNode.error }}{{ nodeError }}</p></div>
+                <div class="alert" data-if="renderHere && !setupBusy && setup.checks.size > 0 && !setup.ready">
+                    <p class="alert-title">This PC gets no jobs until its setup passes.</p>
+                    <btn size="small" icon="settings" data-event-click="showView('node-setup')">Open setup</btn>
+                </div>
+                <div class="flex items-center gap-2" data-if="renderHere && setupBusy"><spinner/><span class="text-muted text-sm">{{ setupLine }}</span></div>
                 <div class="item-group" data-if="nodeOffers.size > 0">
                     <div data-for="offer : nodeOffers" class="item small outline">
                         <div class="item-text"><p class="item-title">{{ offer.name }}</p><p class="item-detail">{{ offer.owner }} wants to render {{ offer.frames }} here</p></div>
@@ -83,7 +88,8 @@
                     <div class="flex-1 min-w-0">
                         <p class="font-medium">Render nodes</p>
                         <p class="text-muted text-sm" data-if="nodes.ready && nodeRows.size == 0">No render nodes yet.</p>
-                        <p class="text-muted text-sm" data-if="nodeRows.size > 0">{{ nodeRows.size }} PCs render for this network.</p>
+                        <p class="text-muted text-sm" data-if="nodeRows.size == 1">One PC renders for this network.</p>
+                        <p class="text-muted text-sm" data-if="nodeRows.size > 1">{{ nodeRows.size }} PCs render for this network.</p>
                     </div>
                     <btn size="small" icon="settings" data-event-click="showView('admin-nodes')">Manage</btn>
                 </div>

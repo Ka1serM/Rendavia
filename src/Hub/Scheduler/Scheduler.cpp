@@ -671,6 +671,9 @@ Result<void> Scheduler::failInspection(const NodeCaller& caller, const std::int6
         return held;
     std::fprintf(stderr, "Inspection of job %lld failed on node %lld:\n%.*s\n", static_cast<long long>(jobId), static_cast<long long>(*node),
                  static_cast<int>(log.size()), log.data());
+    //! The owner reads the log of the last failed attempt on the job page.
+    if (auto kept = run("UPDATE jobs SET inspection_log = ? WHERE id = ?", log, jobId); !kept)
+        return kept;
     InspectionLease& lease = inspections[jobId];
     lease.node = 0;
     if (++lease.attempts < maxAttempts)

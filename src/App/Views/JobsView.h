@@ -40,6 +40,7 @@ private:
     void save(std::int64_t id, const Rml::String& file, const Rml::String& fileName);
 
     RmlKit::UI::Router& router;
+    RmlKit::Rpc::Client& client;
     SDL_Window* window;
     RmlKit::UI::Query<Rendavia::myJobs> jobs;
     RmlKit::UI::Derived<std::vector<JobRow>> jobRows;
@@ -47,6 +48,7 @@ private:
     RmlKit::UI::Query<Rendavia::job> detail;
     RmlKit::UI::Derived<JobRow> current;
     RmlKit::UI::Action<Rendavia::cancelJob> cancelling;
+    RmlKit::UI::Action<Rendavia::resubmitJob> resubmitting;
     RmlKit::UI::Action<Rendavia::downloadLink> linking;
     RmlKit::UI::State<Rml::String> downloadError;
 };

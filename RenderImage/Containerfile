@@ -22,5 +22,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=blender /opt/blender /opt/blender
 RUN ln -s /opt/blender/blender /usr/local/bin/blender
 COPY inspect.py /opt/rendavia/inspect.py
-COPY SelfTest /opt/rendavia/SelfTest
 ENV HOME=/tmp

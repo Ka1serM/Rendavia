@@ -65,7 +65,7 @@ private:
     bool autoAccepts(const Offer& offer) const;
     void accept(std::int64_t jobId);
     void decline(std::int64_t jobId);
-    void report(std::vector<Capability> tested);
+    void report(bool ready);
     void refreshTray();
     void showWindow();
     void setStartWithOs(bool on);
@@ -76,7 +76,6 @@ private:
     RmlKit::UI::Persisted<bool> renderHere;
     RmlKit::UI::Persisted<NodeKeys> keys;
     RmlKit::UI::Persisted<std::int64_t> nodeId;
-    RmlKit::UI::Persisted<std::vector<Capability>> capabilities;
     RmlKit::UI::Persisted<std::int32_t> memoryMegabytes;
     RmlKit::UI::Persisted<Rml::String> cacheFolder;
     RmlKit::UI::Persisted<std::int32_t> cacheMegabytes;
@@ -91,6 +90,7 @@ private:
     RmlKit::UI::State<std::vector<OfferRow>> offerRows;
     std::vector<Offer> offers;
     std::string image;
+    bool setupReady = false;
     RmlKit::UI::Action<Rendavia::registerNode> registering;
     SetupView setup;
     RmlKit::UI::Tray tray;

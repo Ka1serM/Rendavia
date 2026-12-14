@@ -463,6 +463,7 @@ TEST_CASE("an inspection fails the job after three attempts and an expired lease
         ensure(hub.scheduler.failInspection(bob.caller(), id, "no report"));
     }
     CHECK(hub.status(id) == JobStatus::Failed);
+    CHECK(hub.integer("SELECT count(*) FROM jobs WHERE inspection_log = 'no report' AND id = " + std::to_string(id)) == 1);
     CHECK(!*hub.scheduler.nextInspection(bob.caller()));
 }
 

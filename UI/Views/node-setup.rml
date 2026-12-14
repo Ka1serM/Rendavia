@@ -2,11 +2,10 @@
     <div class="content-page">
         <btn size="small" variant="ghost" icon="arrow-left" class="mb-4" data-event-click="showView('node')">This PC</btn>
         <div class="content-page-head">
-            <div class="content-page-head-text"><h1 class="page-title">Setup and self-test</h1><p class="page-subtitle">Image: {{ setupImage }}</p></div>
+            <div class="content-page-head-text"><h1 class="page-title">Setup</h1><p class="page-subtitle">Image: {{ setupImage }}</p></div>
             <div class="content-page-actions">
                 <btn variant="secondary" data-attrif-disabled="setupBusy" data-event-click="checkSetup()">Check again</btn>
                 <btn variant="secondary" data-attrif-disabled="setupBusy" data-event-click="pullImage()">Pull image</btn>
-                <btn variant="primary" data-attrif-disabled="setupBusy || !setup.ready" data-event-click="runSelfTest()">Run self-test</btn>
             </div>
         </div>
         <section class="content-section">
@@ -25,13 +24,6 @@
                 </div>
                 <div class="flex items-center gap-2" data-if="setupBusy"><spinner/><span class="text-muted">{{ setupLine }}</span></div>
                 <div class="alert danger" data-if="setupError != ''"><p class="alert-title">{{ setupError }}</p></div>
-            </card>
-        </section>
-        <section class="content-section" data-if="selfTested">
-            <div class="content-section-head"><h3 class="content-section-title">Engines</h3></div>
-            <card>
-                <p class="text-muted" data-if="capabilities.size == 0">No engine renders on this PC.</p>
-                <div class="flex flex-wrap gap-2"><span class="badge" data-for="name : capabilities">{{ name }}</span></div>
             </card>
         </section>
     </div>

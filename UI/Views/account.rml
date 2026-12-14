@@ -11,9 +11,9 @@
         <section class="content-section">
             <div class="content-section-head"><h3 class="content-section-title">Change password</h3></div>
             <card>
-                <field label="Current password"><input class="input" type="password" data-value="oldPassword"/></field>
-                <field label="New password"><input class="input" type="password" data-value="newPassword"/></field>
-                <field label="Repeat the new password"><input class="input" type="password" data-value="repeatedPassword"/></field>
+                <field label="Current password"><input class="input" type="password" data-value="oldPassword" data-event-change="changePasswordOnEnter(ev.linebreak == true)"/></field>
+                <field label="New password"><input class="input" type="password" data-value="newPassword" data-event-change="changePasswordOnEnter(ev.linebreak == true)"/></field>
+                <field label="Repeat the new password"><input class="input" type="password" data-value="repeatedPassword" data-event-change="changePasswordOnEnter(ev.linebreak == true)"/></field>
                 <p class="text-muted text-sm" data-if="newPassword != '' && passwordProblem != ''">{{ passwordProblem }}</p>
                 <div class="alert danger" data-if="changingPassword.error != ''"><p class="alert-title">{{ changingPassword.error }}</p></div>
                 <div class="flex justify-end">

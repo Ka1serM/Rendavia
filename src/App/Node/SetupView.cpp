@@ -1,13 +1,10 @@
 #include "App/Node/SetupView.h"
 
-#include <array>
-#include <filesystem>
-#include <format>
+#include <algorithm>
+#include <ranges>
 #include <stop_token>
 #include <utility>
 
-
-#include "App/Node/SelfTest.h"
 #include "RmlKit/UI/Backend/Dispatcher.h"
 #include "RmlKit/UI/Models/Model.h"
 
@@ -17,32 +14,29 @@ namespace {
 
 using RmlKit::UI::Dispatcher;
 
-Rml::String capabilityName(Capability capability) {
-    constexpr std::array engines{"Cycles", "Eevee", "Workbench", "NoorRay", "Other"};
-    constexpr std::array devices{"OptiX", "CUDA", "HIP", "CPU"};
-    return std::format("{} on {}", engines[std::to_underlying(capability.engine)], devices[std::to_underlying(capability.device)]);
+//! Only a missing render image fails while Podman and the GPU pass, so the node pulls it on its own.
+bool onlyImageMissing(const SetupReport& checked) {
+    return !checked.ready && !checked.checks.empty() && checked.checks.back().name == "Render image" &&
+           std::ranges::all_of(checked.checks | std::views::take(checked.checks.size() - 1), &SetupCheck::passed);
 }
 
 }
 
-SetupView::SetupView(RmlKit::UI::Scope scope, std::uint32_t memoryMegabytes, Tested tested)
-    : memoryMegabytes(memoryMegabytes), tested(std::move(tested)), image{scope, "setupImage"}, report{scope, "setup"}, busy{scope, "setupBusy"},
-      line{scope, "setupLine"}, error{scope, "setupError"}, selfTested{scope, "selfTested"}, capabilityNames{scope, "capabilities"} {
+SetupView::SetupView(RmlKit::UI::Scope scope, Ready ready)
+    : ready(std::move(ready)), image{scope, "setupImage"}, report{scope, "setup"}, busy{scope, "setupBusy"}, line{scope, "setupLine"},
+      error{scope, "setupError"} {
     RmlKit::UI::Model& model = scope.getModel();
     model.on("checkSetup", [this] {
-        recheck();
+        recheck(true);
     });
     model.on("pullImage", [this] {
         pull();
-    });
-    model.on("runSelfTest", [this] {
-        selfTest();
     });
 }
 
 void SetupView::check(std::string value) {
     image = std::move(value);
-    recheck();
+    recheck(true);
 }
 
 void SetupView::showLine(std::string_view text) {
@@ -51,17 +45,29 @@ void SetupView::showLine(std::string_view text) {
     });
 }
 
-void SetupView::recheck() {
+void SetupView::recheck(const bool mayPull) {
     if (busy())
         return;
     busy = true;
     error = "";
-    Dispatcher::run([this, reference = image()](std::stop_token) {
-        Dispatcher::postUi([this, checked = checkSetup(reference)]() mutable {
-            report = std::move(checked);
+    line = "Checking the setup";
+    Dispatcher::run([this, mayPull, reference = image()](std::stop_token) {
+        Dispatcher::postUi([this, mayPull, checked = checkSetup(reference)]() mutable {
             busy = false;
+            if (mayPull && onlyImageMissing(checked)) {
+                report = std::move(checked);
+                pull();
+                return;
+            }
+            finish(std::move(checked));
         });
     });
+}
+
+void SetupView::finish(SetupReport checked) {
+    const bool passed = checked.ready;
+    report = std::move(checked);
+    ready(passed);
 }
 
 void SetupView::pull() {
@@ -69,6 +75,7 @@ void SetupView::pull() {
         return;
     busy = true;
     error = "";
+    line = "Pulling the render image";
     Dispatcher::run([this, reference = image()](std::stop_token) {
         auto pulled = pullImage(reference, [this](Shared::OutputStream, std::string_view text) {
             showLine(text);
@@ -77,42 +84,10 @@ void SetupView::pull() {
             busy = false;
             if (!pulled) {
                 error = pulled.error().message;
+                finish(report());
                 return;
             }
-            recheck();
-        });
-    });
-}
-
-void SetupView::selfTest() {
-    if (busy() || !report().ready)
-        return;
-    std::error_code tempError;
-    const std::filesystem::path temp = std::filesystem::temp_directory_path(tempError);
-    if (tempError) {
-        error = tempError.message();
-        return;
-    }
-    busy = true;
-    error = "";
-    SelfTestOptions options{
-        .image = image(), .workFolder = temp / "rendavia-self-test", .memoryMegabytes = memoryMegabytes};
-    Dispatcher::run([this, options = std::move(options)](std::stop_token stop) {
-        auto result = runSelfTest(options, stop, [this](Shared::OutputStream, std::string_view text) {
-            showLine(text);
-        });
-        Dispatcher::postUi([this, result = std::move(result)]() mutable {
-            busy = false;
-            selfTested = true;
-            if (!result) {
-                error = result.error().message;
-                return;
-            }
-            std::vector<Rml::String> names;
-            for (const Capability capability : *result)
-                names.push_back(capabilityName(capability));
-            capabilityNames = std::move(names);
-            tested(*result);
+            recheck(false);
         });
     });
 }

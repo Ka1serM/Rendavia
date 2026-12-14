@@ -127,6 +127,9 @@ private:
         //! The setup check reads and writes states, which an effect must not do while it tracks its reads.
         RmlKit::UI::Dispatcher::postUi([this, image = hub().data.image]() mutable { node.useImage(std::move(image)); });
     }};
+#else
+    //! The web page has no node, but the home view lists its offers, and a list needs its variable.
+    State<std::vector<Rml::String>> nodeOffers{this, "nodeOffers"};
 #endif
 };
 

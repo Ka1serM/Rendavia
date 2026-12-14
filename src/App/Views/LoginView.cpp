@@ -24,6 +24,17 @@ LoginView::LoginView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router)
             password = "";
         });
     });
+    //! Enter in a text field sends a change event with the parameter linebreak.
+    model.on("logInOnEnter", [this](const bool enter) {
+        if (enter && !loggingIn().pending && !name().empty() && !password().empty())
+            loggingIn.run(name(), password(), [this] {
+                password = "";
+            });
+    });
+    model.on("changePasswordOnEnter", [this](const bool enter) {
+        if (enter && !changingPassword().pending)
+            changePassword();
+    });
     model.on("logOut", [this] {
         loggingOut.run();
     });

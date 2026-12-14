@@ -9,10 +9,11 @@
                 <div class="content-page-actions">
                     <span data-attr-class="'badge ' + currentJob.tone">{{ currentJob.status }}</span>
                     <btn variant="secondary" data-if="currentJob.active" data-attrif-disabled="cancelling.pending" data-event-click="cancelJob()">Cancel job</btn>
+                    <btn variant="secondary" data-if="currentJob.status == 'Needs a fix' || currentJob.status == 'Failed' || currentJob.status == 'Cancelled'" data-attrif-disabled="resubmitting.pending" data-event-click="resubmitJob()">Resubmit</btn>
                     <btn variant="primary" icon="download" data-if="currentJob.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadOutput('')">Download zip</btn>
                 </div>
             </div>
-            <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}</p></div>
+            <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != '' || resubmitting.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}{{ resubmitting.error }}</p></div>
             <section class="content-section">
                 <div class="content-section-head"><h3 class="content-section-title">Progress</h3><span class="text-muted text-sm">{{ currentJob.frames }} frames</span></div>
                 <progress data-attr-value="currentJob.progress"/>

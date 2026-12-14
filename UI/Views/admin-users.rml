@@ -10,8 +10,8 @@
                 <div class="alert info" data-if="generatedPassword.password != ''">
                     <p class="alert-title">Password of {{ generatedPassword.user }}</p>
                     <p>Send it now. Rendavia does not show it again.</p>
+                    <input class="input w-full mono mt-2" type="text" readonly="" data-attr-value="generatedPassword.password"/>
                     <div class="flex items-center gap-2 mt-2">
-                        <input class="input flex-1 mono" type="text" readonly="" data-attr-value="generatedPassword.password"/>
                         <btn size="small" icon="copy" data-event-click="copyPassword()">{{ generatedPassword.copied ? 'Copied' : 'Copy' }}</btn>
                         <btn size="small" variant="ghost" data-event-click="hidePassword()">Hide</btn>
                     </div>

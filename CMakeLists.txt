@@ -16,9 +16,7 @@ if(NOT PLATFORM_WEB)
 endif()
 set(RENDAVIA_SERVER_URL "wss://rendavia.marcelk.dev/rpc" CACHE STRING "The WebSocket of the server that the desktop app connects to")
 add_executable(Rendavia ${app_sources})
-rmlkit_add_app(Rendavia SCHEME light FILES_ROOT "${PROJECT_SOURCE_DIR}/RenderImage" FILES
-               "${PROJECT_SOURCE_DIR}/RenderImage/SelfTest/Cycles.blend" "${PROJECT_SOURCE_DIR}/RenderImage/SelfTest/Eevee.blend"
-               "${PROJECT_SOURCE_DIR}/RenderImage/SelfTest/NoorRay.blend")
+rmlkit_add_app(Rendavia SCHEME light)
 set_code_options(Rendavia)
 target_link_libraries(Rendavia PRIVATE monocypher)
 target_compile_definitions(Rendavia PRIVATE RENDAVIA_SERVER_URL="${RENDAVIA_SERVER_URL}")

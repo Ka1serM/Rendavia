@@ -60,7 +60,7 @@ JobRow toRow(const JobSummary& job) {
 }
 
 JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window)
-    : router(router), window(window), jobs(scope, "jobs"), jobRows(scope, "jobRows",
+    : router(router), client(scope.getClient()), window(window), jobs(scope, "jobs"), jobRows(scope, "jobRows",
                                                                    [this] {
                                                                        return jobs().data | std::views::transform(toRow) | std::ranges::to<std::vector>();
                                                                    }),
@@ -72,7 +72,7 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
               [this] {
                   return toRow(detail().data.summary);
               }),
-      cancelling(scope, "cancelling"), linking(scope, "linking"), downloadError(scope, "downloadError") {
+      cancelling(scope, "cancelling"), resubmitting(scope, "resubmitting"), linking(scope, "linking"), downloadError(scope, "downloadError") {
     scope.getClient().on<jobChanged>([this](const JobSummary& changed) {
         apply(changed);
     });
@@ -86,6 +86,11 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
     model.on("cancelJob", [this] {
         cancelling.run(selected());
     });
+    model.on("resubmitJob", [this] {
+        resubmitting.run(selected(), [this] {
+            detail.refetch();
+        });
+    });
     model.on("downloadOutput", [this](const Rml::String& file) {
         save(selected(), file, file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1));
     });
@@ -97,6 +102,9 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
 }
 
 void JobsView::apply(const JobSummary& changed) {
+    //! An admin hears about the jobs of every user, but the list shows only the own ones.
+    if (changed.owner != client.getUser())
+        return;
     jobs.update([&](std::vector<JobSummary>& list) {
         const auto found = std::ranges::find(list, changed.id, &JobSummary::id);
         if (found == list.end())

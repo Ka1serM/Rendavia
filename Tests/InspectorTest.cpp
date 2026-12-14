@@ -12,7 +12,7 @@ using namespace Rendavia::Hub;
 
 namespace {
 
-const std::filesystem::path selfTest = std::filesystem::path(__FILE__).parent_path().parent_path() / "RenderImage" / "SelfTest";
+const std::filesystem::path scenes = std::filesystem::path(__FILE__).parent_path() / "Scenes";
 
 std::string image() {
     const char* value = std::getenv("RENDAVIA_IMAGE");
@@ -41,8 +41,8 @@ TEST_CASE("inspect.py in the real image reports the scene and the missing files"
     const std::filesystem::path project = std::filesystem::temp_directory_path() / "RendaviaInspectorTest";
     std::filesystem::remove_all(project);
     std::filesystem::create_directories(project / "MissingVdb");
-    std::filesystem::copy_file(selfTest / "Cycles.blend", project / "Cycles.blend");
-    std::filesystem::copy_file(selfTest / "MissingVdb" / "MissingVdb.blend", project / "MissingVdb" / "MissingVdb.blend");
+    std::filesystem::copy_file(scenes / "Cycles.blend", project / "Cycles.blend");
+    std::filesystem::copy_file(scenes / "MissingVdb" / "MissingVdb.blend", project / "MissingVdb" / "MissingVdb.blend");
 
     const auto cycles = readReport(inspect(project, "Cycles.blend"));
     CHECK(cycles);

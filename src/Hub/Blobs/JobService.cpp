@@ -235,7 +235,13 @@ Result<std::string> JobService::taskLog(const std::int64_t id) {
     auto rows = Sql::query(database, "SELECT frame_start, frame_end, log FROM tasks WHERE job = ? AND log IS NOT NULL AND log != '' ORDER BY frame_start", id);
     if (!rows)
         return std::unexpected(rows.error());
-    std::string log;
+    auto inspection = Sql::query(database, "SELECT inspection_log FROM jobs WHERE id = ? AND inspection_log IS NOT NULL AND inspection_log != ''", id);
+    if (!inspection)
+        return std::unexpected(inspection.error());
+    const auto failed = inspection->step();
+    if (!failed)
+        return std::unexpected(failed.error());
+    std::string log = *failed ? "Inspection:\n" + std::string(inspection->text(0)) + '\n' : std::string();
     while (true) {
         const auto next = rows->step();
         if (!next)
@@ -283,7 +289,7 @@ Result<void> JobService::resubmitJob(const PersonCaller& caller, const std::int6
     for (const std::string_view table : {"tasks", "outputs", "job_accepts", "job_declines"})
         if (auto cleared = Sql::run(database, "DELETE FROM " + std::string(table) + " WHERE job = ?", id); !cleared)
             return cleared;
-    if (auto reset = Sql::run(database, "UPDATE jobs SET status = ?, image_digest = ?, report = NULL, finished = NULL WHERE id = ?",
+    if (auto reset = Sql::run(database, "UPDATE jobs SET status = ?, image_digest = ?, report = NULL, inspection_log = NULL, finished = NULL WHERE id = ?",
                               integer(JobStatus::Inspecting), std::string_view(image), id);
         !reset)
         return reset;

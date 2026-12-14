@@ -120,15 +120,15 @@ OfferRow offerRow(const Offer& offer) {
 
 NodeService::NodeService(const RmlKit::UI::Scope scope, NodeHost host)
     : host(std::move(host)), renderHere(scope, "renderHere", "node-render-here", false), keys("node-keys"),
-      nodeId(scope, "nodeId", "node-id", 0), capabilities("node-capabilities"), memoryMegabytes(scope, "nodeMemory", "node-memory", 16384),
+      nodeId(scope, "nodeId", "node-id", 0), memoryMegabytes(scope, "nodeMemory", "node-memory", 16384),
       cacheFolder(scope, "nodeCacheFolder", "node-cache-folder", defaultCacheFolder(this->host.appId)),
       cacheMegabytes(scope, "nodeCacheMegabytes", "node-cache-megabytes", 65536), autoAcceptUsers(scope, "autoAcceptUsers", "node-auto-accept-users"),
       autoAcceptFrom(scope, "autoAcceptFrom", "node-auto-accept-from", 0), autoAcceptUntil(scope, "autoAcceptUntil", "node-auto-accept-until", 0),
       autoAcceptDraft(scope, "autoAcceptDraft"), startWithOs(scope, "startWithOs"), online(scope, "nodeOnline"), status(scope, "nodeStatus", "Off"),
       error(scope, "nodeError"), offerRows(scope, "nodeOffers"), registering(scope, "registeringNode"),
-      setup(scope, static_cast<std::uint32_t>(memoryMegabytes()),
-            [this](const std::vector<Capability>& tested) {
-                report(tested);
+      setup(scope,
+            [this](const bool ready) {
+                report(ready);
             }),
       tray(RmlKit::UI::EmbeddedResources::read("assets/icon.png"), "Rendavia") {
     if (const auto on = RmlKit::UI::isAutostartOn(this->host.appId))
@@ -262,8 +262,7 @@ void NodeService::loggedIn() {
     error = "";
     online = true;
     status = "Online";
-    if (!capabilities().empty())
-        report(capabilities());
+    report(setupReady);
     //! A node is either on the network and takes jobs or is off it, so it clears a pause from an older version.
     client->call<Rendavia::setPaused>({false}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
         if (!done)
@@ -327,11 +326,16 @@ void NodeService::decline(const std::int64_t jobId) {
     });
 }
 
-void NodeService::report(std::vector<Capability> tested) {
-    capabilities = std::move(tested);
+//! A PC that passes the setup has an NVIDIA GPU in Podman, and the render image renders these engines on it; a PC that fails it gets no jobs.
+void NodeService::report(const bool ready) {
+    setupReady = ready;
     if (!online())
         return;
-    client->call<Rendavia::reportCapabilities>({capabilities()}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
+    std::vector<Capability> capabilities;
+    if (ready)
+        capabilities = {{Engine::Cycles, Device::Optix}, {Engine::Cycles, Device::Cuda}, {Engine::Cycles, Device::Cpu},
+                        {Engine::Eevee, Device::Optix},  {Engine::NoorRay, Device::Optix}};
+    client->call<Rendavia::reportCapabilities>({std::move(capabilities)}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
         if (!done)
             fail(done.error());
     });
