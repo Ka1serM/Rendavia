@@ -68,7 +68,8 @@ std::string databasePath(const std::string& data) {
     return data + "/hub.sqlite";
 }
 
-int createAdmin(std::string_view name) {
+//! create-admin makes a new admin; set-password gives an existing account a new password.
+int setUpAccount(std::string_view command, std::string_view name) {
     UserService users;
     if (auto opened = users.open(databasePath(environment("RENDAVIA_DATA", "/srv/rendavia"))); !opened) {
         std::fprintf(stderr, "%s\n", opened.error().message.c_str());
@@ -84,7 +85,7 @@ int createAdmin(std::string_view name) {
             return 1;
         }
     }
-    const auto password = users.createAdmin(name);
+    const auto password = command == "create-admin" ? users.createAdmin(name) : users.resetPassword(name);
     if (!password) {
         std::fprintf(stderr, "%s\n", password.error().message.c_str());
         return 1;
@@ -93,7 +94,7 @@ int createAdmin(std::string_view name) {
         std::printf("%s\n", password->c_str());
         return 0;
     }
-    if (auto changed = users.changePassword(name, *password, chosen, "create-admin"); !changed) {
+    if (auto changed = users.changePassword(name, *password, chosen, command); !changed) {
         std::fprintf(stderr, "%s\n", changed.error().message.c_str());
         return 1;
     }
@@ -103,10 +104,10 @@ int createAdmin(std::string_view name) {
 }
 
 int main(int argc, char** argv) {
-    if (argc == 3 && std::string_view(argv[1]) == "create-admin")
-        return createAdmin(argv[2]);
+    if (argc == 3 && (std::string_view(argv[1]) == "create-admin" || std::string_view(argv[1]) == "set-password"))
+        return setUpAccount(argv[1], argv[2]);
     if (argc != 1) {
-        std::fprintf(stderr, "Usage: rendavia-server [create-admin <name>]\n");
+        std::fprintf(stderr, "Usage: rendavia-server [create-admin <name> | set-password <name>]\n");
         return 1;
     }
     const auto config = readConfig();
