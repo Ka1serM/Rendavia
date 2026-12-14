@@ -68,7 +68,7 @@ struct Fixture {
     OutputStore outputs{server, scheduler, data, "https://hub", [this] {
                             return now;
                         }};
-    BlobStore blobs{database, outputs, data};
+    BlobStore blobs{database, outputs, scheduler, data};
     JobService jobs{database, scheduler, "ghcr.io/rendavia@sha256:1", [this] {
                         return now;
                     }};
@@ -228,6 +228,23 @@ TEST_CASE("a node downloads only the blobs of a job that it holds a lease on") {
     CHECK(*path == fixture.blobs.blobPath(blend));
     CHECK(fixture.blobs.downloadSource(node, other).error().code == "unauthorized");
     CHECK(fixture.blobs.downloadSource(*fixture.bob, blend).error().code == "unauthorized");
+}
+
+TEST_CASE("a node downloads the blobs of a job while it holds its inspection") {
+    Fixture fixture;
+    const std::string blend = fixture.upload(*fixture.ann, "blend");
+    const std::string other = fixture.upload(*fixture.ann, "other");
+    fixture.createJob({{"scene.blend", blend, 5}});
+    fixture.createJob({{"scene.blend", other, 5}});
+    ensure(fixture.database.execute("INSERT INTO nodes VALUES (8, 'ann', 'pc', 'k', 'RTX', 1, 1, 0, 0, 0)"));
+    Session node(fixture.server, {});
+    node.login("ann", Role::Node, std::int64_t{8});
+    CHECK(fixture.blobs.downloadSource(node, blend).error().code == "unauthorized");
+    const auto inspection = fixture.scheduler.nextInspection(*authorize<NodeCaller>(node));
+    ensure(inspection);
+    CHECK(inspection->value_or(Inspection{}).jobId == 1);
+    ensure(fixture.blobs.downloadSource(node, blend));
+    CHECK(fixture.blobs.downloadSource(node, other).error().code == "unauthorized");
 }
 
 TEST_CASE("cleanup removes old blobs without references and stale partial uploads") {

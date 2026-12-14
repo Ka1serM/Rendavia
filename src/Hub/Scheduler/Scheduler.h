@@ -51,6 +51,7 @@ public:
     Result<void> inspectionHeartbeat(const NodeCaller& caller, std::int64_t jobId);
     Result<void> finishInspection(const NodeCaller& caller, std::int64_t jobId, std::string_view report);
     Result<void> failInspection(const NodeCaller& caller, std::int64_t jobId, std::string_view log);
+    Result<bool> needsBlob(std::int64_t node, std::string_view owner, std::string_view hash);
 
     Result<std::vector<NodeInfo>> nodes(const AdminCaller& caller);
     Result<void> setNodeState(const AdminCaller& caller, std::int64_t id, NodeState state);
@@ -99,6 +100,7 @@ private:
     Result<std::optional<Lease>> lease(std::int64_t node, const Candidate& candidate);
     Result<Task> leasedTask(std::int64_t node, std::int64_t taskId);
     Result<bool> paused(std::int64_t node);
+    Result<bool> exists(std::string_view sql, std::int64_t node, std::int64_t key, std::string_view owner, std::string_view hash);
     Result<std::vector<FileEntry>> jobFiles(std::int64_t job);
     Result<void> heldInspection(std::int64_t node, std::int64_t jobId);
     Result<void> endInspection(std::int64_t jobId, JobStatus status, std::optional<std::string_view> report);

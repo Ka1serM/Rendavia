@@ -16,6 +16,7 @@
 namespace Rendavia::Hub {
 
 class OutputStore;
+class Scheduler;
 
 bool isBlobHash(std::string_view key);
 
@@ -25,7 +26,7 @@ public:
     static constexpr std::string_view outputPrefix = "job/";
     static constexpr std::chrono::hours unusedAge{24};
 
-    BlobStore(Database& database, OutputStore& outputs, std::filesystem::path dataFolder);
+    BlobStore(Database& database, OutputStore& outputs, Scheduler& scheduler, std::filesystem::path dataFolder);
 
     std::expected<void, RmlKit::Core::Error> open(const std::filesystem::path& databasePath);
     void serve(RmlKit::Rpc::Server& server);
@@ -46,6 +47,7 @@ private:
 
     Database& database;
     OutputStore& outputs;
+    Scheduler& scheduler;
     std::filesystem::path blobFolder;
     std::filesystem::path uploadFolder;
     std::mutex commitMutex;

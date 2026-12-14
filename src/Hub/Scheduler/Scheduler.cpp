@@ -456,6 +456,35 @@ Result<bool> Scheduler::paused(const std::int64_t node) {
     return row->integer(0) != 0;
 }
 
+Result<bool> Scheduler::exists(const std::string_view sql, const std::int64_t node, const std::int64_t key, const std::string_view owner,
+                               const std::string_view hash) {
+    auto row = query(sql, node, key, owner, integer(NodeState::Approved), hash);
+    if (!row)
+        return std::unexpected(row.error());
+    const auto found = row->step();
+    if (!found)
+        return std::unexpected(found.error());
+    return *found;
+}
+
+//! A node reads a blob only while it holds a render task or an inspection of a job with that file.
+Result<bool> Scheduler::needsBlob(const std::int64_t node, const std::string_view owner, const std::string_view hash) {
+    const auto leased = exists("SELECT 1 FROM tasks t JOIN nodes n ON n.id = t.node JOIN job_files f ON f.job = t.job "
+                               "WHERE t.node = ? AND t.status = ? AND n.owner = ? AND n.state = ? AND f.hash = ? LIMIT 1",
+                               node, integer(TaskStatus::Leased), owner, hash);
+    if (!leased || *leased)
+        return leased;
+    for (const auto& [job, held] : inspections) {
+        if (held.node != node)
+            continue;
+        const auto inspected = exists("SELECT 1 FROM job_files f JOIN nodes n ON n.id = ? WHERE f.job = ? AND n.owner = ? AND n.state = ? AND f.hash = ? LIMIT 1",
+                                      node, job, owner, hash);
+        if (!inspected || *inspected)
+            return inspected;
+    }
+    return false;
+}
+
 Result<std::optional<Lease>> Scheduler::nextTask(const NodeCaller& caller) {
     const auto node = callerNode(caller);
     if (!node)

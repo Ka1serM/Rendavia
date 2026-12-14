@@ -9,6 +9,7 @@
 
 #include "Hub/Blobs/Sql.h"
 #include "Hub/Output/OutputStore.h"
+#include "Hub/Scheduler/Scheduler.h"
 #include "RmlKit/Core/Utf8Path.h"
 
 namespace Rendavia::Hub {
@@ -16,7 +17,6 @@ namespace Rendavia::Hub {
 namespace {
 
 using RmlKit::Core::fail;
-using RmlKit::Rpc::Result;
 using RmlKit::Rpc::Session;
 
 constexpr std::size_t hashBytes = 32;
@@ -58,8 +58,8 @@ bool isBlobHash(const std::string_view key) {
            });
 }
 
-BlobStore::BlobStore(Database& database, OutputStore& outputs, std::filesystem::path dataFolder)
-    : database(database), outputs(outputs), blobFolder(dataFolder / "blobs"), uploadFolder(std::move(dataFolder) / "uploads") {}
+BlobStore::BlobStore(Database& database, OutputStore& outputs, Scheduler& scheduler, std::filesystem::path dataFolder)
+    : database(database), outputs(outputs), scheduler(scheduler), blobFolder(dataFolder / "blobs"), uploadFolder(std::move(dataFolder) / "uploads") {}
 
 std::expected<void, RmlKit::Core::Error> BlobStore::open(const std::filesystem::path& databasePath) {
     return commitDatabase.open(RmlKit::Core::utf8(databasePath));
@@ -179,10 +179,7 @@ Result<std::filesystem::path> BlobStore::downloadSource(Session& session, const 
     const RmlKit::Rpc::TokenOwner owner = session.owner();
     if (static_cast<Role>(owner.role) != Role::Node || !node)
         return fail("unauthorized", "Only a node that signed its challenge downloads blobs.");
-    const auto leased = Sql::exists(database,
-                                    "SELECT 1 FROM tasks t JOIN nodes n ON n.id = t.node JOIN job_files f ON f.job = t.job "
-                                    "WHERE t.node = ? AND t.status = ? AND n.owner = ? AND n.state = ? AND f.hash = ? LIMIT 1",
-                                    *node, std::to_underlying(TaskStatus::Leased), std::string_view(owner.user), std::to_underlying(NodeState::Approved), key);
+    const auto leased = scheduler.needsBlob(*node, owner.user, key);
     if (!leased)
         return std::unexpected(leased.error());
     if (!*leased)

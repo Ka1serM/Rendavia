@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", served.error().message.c_str());
         return 1;
     }
-    BlobStore blobs(database, outputs, config->data);
+    BlobStore blobs(database, outputs, scheduler, config->data);
     if (auto blobsOpened = blobs.open(path); !blobsOpened) {
         std::fprintf(stderr, "%s\n", blobsOpened.error().message.c_str());
         return 1;
