@@ -63,6 +63,8 @@ TEST_CASE("render arguments follow the render image contract") {
                                             "--addons",
                                             "bl_ext.system.noorray_blender",
                                             "/job/project/scenes/shot.blend",
+                                            "--python-expr",
+                                            "import os\nif os.path.exists('/opt/rendavia/paths.py'): exec(compile(open('/opt/rendavia/paths.py').read(), 'paths.py', 'exec'))",
                                             "-o",
                                             "/job/out/shot_####",
                                             "-s",
@@ -87,6 +89,8 @@ TEST_CASE("inspect arguments mount the project read-only and use no GPU") {
                                         "--addons",
                                         "bl_ext.system.noorray_blender",
                                         "/job/project/shot.blend",
+                                        "--python-expr",
+                                        "import os\nif os.path.exists('/opt/rendavia/paths.py'): exec(compile(open('/opt/rendavia/paths.py').read(), 'paths.py', 'exec'))",
                                         "--python",
                                         "/opt/rendavia/inspect.py"};
     CHECK(std::ranges::find(arguments, "--device") == arguments.end());

@@ -111,8 +111,17 @@ std::vector<std::string> containerArguments(std::string_view containerName, std:
             "/tmp"};
 }
 
+//! paths.py finds the files that the scene names with another letter case or an absolute path of the friend's PC; an older image has no paths.py.
 std::vector<std::string> blenderArguments(std::string_view blendPath) {
-    return {"blender", "-b", "--factory-startup", "--disable-autoexec", "--addons", "bl_ext.system.noorray_blender", "/job/project/" + std::string(blendPath)};
+    return {"blender",
+            "-b",
+            "--factory-startup",
+            "--disable-autoexec",
+            "--addons",
+            "bl_ext.system.noorray_blender",
+            "/job/project/" + std::string(blendPath),
+            "--python-expr",
+            "import os\nif os.path.exists('/opt/rendavia/paths.py'): exec(compile(open('/opt/rendavia/paths.py').read(), 'paths.py', 'exec'))"};
 }
 
 void append(std::vector<std::string>& target, std::vector<std::string> source) {

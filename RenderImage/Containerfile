@@ -2,14 +2,14 @@ FROM docker.io/library/debian:13-slim AS blender
 ARG BLENDER_VERSION=5.3.1
 ARG BLENDER_SHA256=32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe
 ARG NOORRAY_ZIP
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils \
+RUN apt-get update && apt-get install -y --no-install-recommends unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSLo /blender.tar.xz "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
-    && echo "${BLENDER_SHA256}  /blender.tar.xz" | sha256sum -c - \
+COPY --from=downloads blender-${BLENDER_VERSION}-linux-x64.tar.xz /blender.tar.xz
+RUN echo "${BLENDER_SHA256}  /blender.tar.xz" | sha256sum -c - \
     && mkdir /opt/blender \
     && tar -xJf /blender.tar.xz -C /opt/blender --strip-components=1 \
     && rm /blender.tar.xz
-COPY --from=noorray ${NOORRAY_ZIP} /noorray_blender.zip
+COPY --from=downloads ${NOORRAY_ZIP} /noorray_blender.zip
 RUN unzip -q /noorray_blender.zip -x noorray.pyd -d "/opt/blender/${BLENDER_VERSION%.*}/extensions/system/noorray_blender" \
     && rm /noorray_blender.zip
 
@@ -21,5 +21,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=blender /opt/blender /opt/blender
 RUN ln -s /opt/blender/blender /usr/local/bin/blender
-COPY inspect.py /opt/rendavia/inspect.py
+COPY inspect.py paths.py /opt/rendavia/
 ENV HOME=/tmp
