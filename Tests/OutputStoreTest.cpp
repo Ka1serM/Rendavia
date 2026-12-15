@@ -9,14 +9,14 @@
 #include <doctest/doctest.h>
 #include <zip.h>
 
-#include "Hub/Output/OutputStore.h"
-#include "Hub/Scheduler/Scheduler.h"
+#include "Server/Output/OutputStore.h"
+#include "Server/Scheduler/Scheduler.h"
 
 using namespace Rendavia;
-using Rendavia::Hub::Database;
-using Rendavia::Hub::OutputStore;
-using Rendavia::Hub::PersonCaller;
-using Rendavia::Hub::Scheduler;
+using Rendavia::Server::Database;
+using Rendavia::Server::OutputStore;
+using Rendavia::Server::PersonCaller;
+using Rendavia::Server::Scheduler;
 using RmlKit::Rpc::authorize;
 using RmlKit::Rpc::Server;
 using RmlKit::Rpc::ServerOptions;
@@ -44,14 +44,14 @@ std::string readFile(const std::filesystem::path& path) {
 
 struct Fixture {
     std::filesystem::path folder = std::filesystem::temp_directory_path() / ("rendavia-output-" + std::to_string(std::rand()));
-    std::string databasePath = (folder / "hub.sqlite").string();
+    std::string databasePath = (folder / "db.sqlite").string();
     Database database;
-    Server server{ServerOptions{.port = 19633, .threads = 1, .workers = 1}};
+    RmlKit::Rpc::Server server{ServerOptions{.port = 19633, .threads = 1, .workers = 1}};
     std::int64_t now = 1000;
     Scheduler scheduler{database, server, [this] {
                             return now;
                         }};
-    OutputStore outputs{server, scheduler, folder, "https://hub", [this] {
+    OutputStore outputs{server, scheduler, folder, "https://server", [this] {
                             return now;
                         }};
 
@@ -61,9 +61,9 @@ struct Fixture {
         writeFile(folder / "key", std::string(32, 'k'));
         ensure(database.open(databasePath));
         ensure(database.execute("INSERT INTO users VALUES ('ada', 'h', 1, 0, 0), ('bob', 'h', 0, 0, 0), ('eve', 'h', 0, 0, 0);"
-                                "INSERT INTO nodes VALUES (1, 'bob', 'pc', 'k1', 'RTX', 1, 1, 0, 0, 0), (2, 'eve', 'pc', 'k2', 'RTX', 1, 1, 0, 0, 0);"
-                                "INSERT INTO jobs (id, owner, name, status, blend_path, image_digest, renderers, created) "
-                                "VALUES (7, 'bob', 'scene', 3, 'a.blend', 'x', 0, 1);"
+                                "INSERT INTO nodes VALUES (1, 'bob', 'pc', 'k1', 'RTX', 1, 1, 0, 0), (2, 'eve', 'pc', 'k2', 'RTX', 1, 1, 0, 0);"
+                                "INSERT INTO jobs (id, owner, name, status, blend_path, renderers, created) "
+                                "VALUES (7, 'bob', 'scene', 3, 'a.blend', 0, 1);"
                                 "INSERT INTO tasks VALUES (1, 7, 1, 2, 1, 1, 1100, 1, NULL, NULL);"));
         ensure(outputs.open(databasePath, folder / "key"));
     }
@@ -110,6 +110,10 @@ TEST_CASE("an output upload needs a current lease and a relative path") {
     CHECK(fixture.outputs.uploadTarget(1, "job/7/a.png", -1).error().code == "bad-request");
     fixture.now = 1101;
     CHECK(fixture.outputs.uploadTarget(1, "job/7/a.png", 1).error().code == "forbidden");
+    //! A node that is connected holds its lease without an end.
+    ensure(fixture.database.execute("UPDATE tasks SET lease_until = NULL"));
+    CHECK(fixture.outputs.uploadTarget(1, "job/7/a.png", 1).has_value());
+    ensure(fixture.database.execute("UPDATE tasks SET lease_until = 1100"));
     fixture.now = 1000;
     fixture.upload("frames/a_0001.png", "png");
     CHECK(readFile(fixture.folder / "outputs/7/frames/a_0001.png") == "png");
@@ -127,8 +131,8 @@ TEST_CASE("a download link is for the owner or an admin and expires after ten mi
     CHECK(fixture.link("bob", "b.png") == "not-found");
     CHECK(fixture.link("bob", "") == "not-ready");
     const std::string url = fixture.link("ada", "a.png");
-    ensure(url.starts_with("https://hub/files/"));
-    const std::string token = url.substr(std::string_view("https://hub/files/").size());
+    ensure(url.starts_with("https://server/files/"));
+    const std::string token = url.substr(std::string_view("https://server/files/").size());
     const auto download = fixture.outputs.download(token);
     ensure(download);
     CHECK(download->file == fixture.folder / "outputs/7/a.png");
@@ -169,7 +173,7 @@ TEST_CASE("packing writes a store-mode zip and sets the job to done") {
     const auto session = fixture.person("bob");
     const auto url = fixture.outputs.downloadLink(*authorize<PersonCaller>(*session), 7, "");
     ensure(url);
-    const auto download = fixture.outputs.download(url->substr(std::string_view("https://hub/files/").size()));
+    const auto download = fixture.outputs.download(url->substr(std::string_view("https://server/files/").size()));
     ensure(download);
     CHECK(download->fileName == "scene.zip");
 }
@@ -178,14 +182,16 @@ TEST_CASE("the uploaded files are for the owner, an admin and the owner of an ac
     Fixture fixture;
     const std::string hash = std::string(64, 'a');
     writeFile(fixture.folder / "blobs" / hash.substr(0, 2) / hash, "blend");
-    ensure(fixture.database.execute("INSERT INTO blobs VALUES ('" + hash + "', 5, 1);"
-                                    "INSERT INTO job_files VALUES (7, 'a.blend', '" + hash + "', 0), (7, 'tex/b.png', '" + hash + "', 0);"));
+    ensure(fixture.database.execute("INSERT INTO blobs VALUES ('" + hash
+                                    + "', 5, 1);"
+                                      "INSERT INTO job_files VALUES (7, 'a.blend', '"
+                                    + hash + "', 0), (7, 'tex/b.png', '" + hash + "', 0);"));
     CHECK(fixture.link("eve", "/sources") == "not-found");
-    CHECK(fixture.link("ada", "/sources").starts_with("https://hub/files/"));
+    CHECK(fixture.link("ada", "/sources").starts_with("https://server/files/"));
     ensure(fixture.database.execute("INSERT INTO job_accepts VALUES (7, 2);"));
     const std::string url = fixture.link("eve", "/sources");
-    ensure(url.starts_with("https://hub/files/"));
-    const auto download = fixture.outputs.download(url.substr(std::string_view("https://hub/files/").size()));
+    ensure(url.starts_with("https://server/files/"));
+    const auto download = fixture.outputs.download(url.substr(std::string_view("https://server/files/").size()));
     ensure(download);
     CHECK(download->fileName == "scene files.zip");
     int error = 0;

@@ -11,6 +11,7 @@
                         <div class="item small">
                             <div class="item-text"><p class="item-title">{{ row.name }}</p><p class="item-detail">{{ row.hardware }}</p><p class="item-detail">Owner: {{ row.owner }}</p></div>
                             <span data-attr-class="'badge ' + row.tone">{{ row.state }}</span>
+                            <span data-if="row.approved" data-attr-class="row.online ? 'badge success' : 'badge outline'">{{ row.online ? 'Online' : 'Offline' }}</span>
                             <span class="badge info" data-if="row.trusted">Trusted</span>
                             <btn size="small" variant="ghost" data-attrif-disabled="settingNodeTrust.pending" data-event-click="settingNodeTrust(row.id, !row.trusted)">{{ row.trusted ? 'Untrust' : 'Trust' }}</btn>
                             <btn size="small" variant="ghost" data-if="!row.approved" data-attrif-disabled="settingNodeState.pending" data-event-click="approveNode(row.id)">Approve</btn>

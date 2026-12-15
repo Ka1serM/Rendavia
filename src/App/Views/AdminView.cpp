@@ -90,6 +90,10 @@ AdminView::AdminView(const RmlKit::UI::Scope scope)
                [this] {
                    return nodes().data | std::views::transform(toNodeRow) | std::ranges::to<std::vector>();
                }),
+      onlineNodeCount(scope, "onlineNodeCount",
+                      [this] {
+                          return static_cast<int>(std::ranges::count(nodes().data, true, &NodeInfo::online));
+                      }),
       settingNodeState(scope, "settingNodeState"), settingNodeTrust(scope, "settingNodeTrust"), allJobs(scope, "allJobs"),
       allJobRows(scope, "allJobRows", [this] {
           return allJobs().data | std::views::transform(toAdminJobRow) | std::ranges::to<std::vector>();

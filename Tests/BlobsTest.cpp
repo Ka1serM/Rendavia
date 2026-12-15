@@ -10,13 +10,13 @@
 #include <doctest/doctest.h>
 #include <monocypher.h>
 
-#include "Hub/Blobs/BlobStore.h"
-#include "Hub/Blobs/JobService.h"
-#include "Hub/Output/OutputStore.h"
-#include "Hub/Scheduler/Scheduler.h"
+#include "Server/Blobs/BlobStore.h"
+#include "Server/Blobs/JobService.h"
+#include "Server/Output/OutputStore.h"
+#include "Server/Scheduler/Scheduler.h"
 
 using namespace Rendavia;
-using namespace Rendavia::Hub;
+using namespace Rendavia::Server;
 using RmlKit::Rpc::authorize;
 using RmlKit::Rpc::Server;
 using RmlKit::Rpc::Session;
@@ -61,15 +61,15 @@ struct Fixture {
     std::filesystem::path data = freshFolder();
     std::int64_t now = 1000;
     Database database;
-    Server server;
+    RmlKit::Rpc::Server server;
     Scheduler scheduler{database, server, [this] {
                             return now;
                         }};
-    OutputStore outputs{server, scheduler, data, "https://hub", [this] {
+    OutputStore outputs{server, scheduler, data, "https://server", [this] {
                             return now;
                         }};
     BlobStore blobs{database, outputs, scheduler, data};
-    JobService jobs{database, scheduler, "ghcr.io/rendavia@sha256:1", [this] {
+    JobService jobs{database, scheduler, [this] {
                         return now;
                     }};
     std::unique_ptr<Session> ann = person("ann", Role::User);
@@ -77,11 +77,11 @@ struct Fixture {
     std::unique_ptr<Session> ada = person("ada", Role::Admin);
 
     Fixture() {
-        ensure(database.open((data / "hub.sqlite").string()));
+        ensure(database.open((data / "db.sqlite").string()));
         ensure(database.execute("INSERT INTO users VALUES ('ann', 'h', 0, 0, 0), ('bob', 'h', 0, 0, 0), ('ada', 'h', 1, 0, 0), ('old', 'h', 0, 0, 1)"));
-        ensure(blobs.open(data / "hub.sqlite"));
+        ensure(blobs.open(data / "db.sqlite"));
         write(data / "key", std::string(32, 'k'));
-        ensure(outputs.open((data / "hub.sqlite").string(), data / "key"));
+        ensure(outputs.open((data / "db.sqlite").string(), data / "key"));
         jobs.onFilesChanged([this](const std::int64_t job) {
             ensure(outputs.linkFiles(job));
         });
@@ -163,7 +163,6 @@ TEST_CASE("createJob checks its files and counts the blob references") {
 
     const std::int64_t id = fixture.createJob({{"scene.blend", blend, 5}, {"tex/a.png", texture, 7}, {"tex/b.png", texture, 7}});
     CHECK(fixture.integer("SELECT status FROM jobs") == static_cast<std::int64_t>(JobStatus::Inspecting));
-    CHECK(fixture.integer("SELECT image_digest = 'ghcr.io/rendavia@sha256:1' FROM jobs") == 1);
     CHECK(fixture.integer("SELECT SUM(refs) FROM blobs") == 2);
     fixture.createJob({{"scene.blend", blend, 5}});
     CHECK(fixture.integer("SELECT refs FROM blobs WHERE size = 5") == 2);
@@ -178,7 +177,6 @@ TEST_CASE("createJob checks its files and counts the blob references") {
     const auto detail = fixture.jobs.job(Fixture::caller(*fixture.ada), id);
     ensure(detail);
     CHECK(detail->summary.owner == "ann");
-    CHECK(detail->image == "ghcr.io/rendavia@sha256:1");
     CHECK(fixture.jobs.job(Fixture::caller(*fixture.bob), id).error().code == "not-found");
     const auto mine = fixture.jobs.myJobs(Fixture::caller(*fixture.ann));
     ensure(mine);
@@ -211,7 +209,7 @@ TEST_CASE("a job shows its outputs and task logs, cancels, retries its open fram
     CHECK(fixture.integer("SELECT COUNT(*) FROM tasks WHERE status = 3") == 1);
     CHECK(fixture.jobs.cancelJob(Fixture::caller(*fixture.ann), id).error().code == "bad-state");
     CHECK(fixture.jobs.resubmitJob(Fixture::caller(*fixture.bob), id).error().code == "not-found");
-    ensure(fixture.database.execute("INSERT INTO nodes VALUES (7, 'bob', 'pc', 'k', 'RTX', 1, 1, 0, 0, 0); INSERT INTO job_accepts VALUES (1, 7)"));
+    ensure(fixture.database.execute("INSERT INTO nodes VALUES (7, 'bob', 'pc', 'k', 'RTX', 1, 1, 0, 0); INSERT INTO job_accepts VALUES (1, 7)"));
 
     ensure(fixture.jobs.resubmitJob(Fixture::caller(*fixture.ann), id));
     CHECK(fixture.integer("SELECT status FROM jobs WHERE finished IS NULL") == static_cast<std::int64_t>(JobStatus::Waiting));
@@ -236,7 +234,7 @@ TEST_CASE("a node downloads only the blobs of a job that it holds a lease on") {
     const std::string blend = fixture.upload(*fixture.ann, "blend");
     const std::string other = fixture.upload(*fixture.ann, "other");
     fixture.createJob({{"scene.blend", blend, 5}});
-    ensure(fixture.database.execute("INSERT INTO nodes VALUES (7, 'bob', 'pc', 'k', 'RTX', 1, 1, 0, 0, 0);"
+    ensure(fixture.database.execute("INSERT INTO nodes VALUES (7, 'bob', 'pc', 'k', 'RTX', 1, 1, 0, 0);"
                                     "INSERT INTO tasks (job, frame_start, frame_end, status, node, attempts) VALUES (1, 1, 1, 0, NULL, 0)"));
     Session node(fixture.server, {});
     node.login("bob", Role::Node, std::int64_t{7});
@@ -247,23 +245,6 @@ TEST_CASE("a node downloads only the blobs of a job that it holds a lease on") {
     CHECK(*path == fixture.blobs.blobPath(blend));
     CHECK(fixture.blobs.downloadSource(node, other).error().code == "unauthorized");
     CHECK(fixture.blobs.downloadSource(*fixture.bob, blend).error().code == "unauthorized");
-}
-
-TEST_CASE("a node downloads the blobs of a job while it holds its inspection") {
-    Fixture fixture;
-    const std::string blend = fixture.upload(*fixture.ann, "blend");
-    const std::string other = fixture.upload(*fixture.ann, "other");
-    fixture.createJob({{"scene.blend", blend, 5}});
-    fixture.createJob({{"scene.blend", other, 5}});
-    ensure(fixture.database.execute("INSERT INTO nodes VALUES (8, 'ann', 'pc', 'k', 'RTX', 1, 1, 0, 0, 0)"));
-    Session node(fixture.server, {});
-    node.login("ann", Role::Node, std::int64_t{8});
-    CHECK(fixture.blobs.downloadSource(node, blend).error().code == "unauthorized");
-    const auto inspection = fixture.scheduler.nextInspection(*authorize<NodeCaller>(node));
-    ensure(inspection);
-    CHECK(inspection->value_or(Inspection{}).jobId == 1);
-    ensure(fixture.blobs.downloadSource(node, blend));
-    CHECK(fixture.blobs.downloadSource(node, other).error().code == "unauthorized");
 }
 
 TEST_CASE("cleanup removes old blobs without references and stale partial uploads") {
@@ -304,7 +285,19 @@ TEST_CASE("a job keeps its uploaded files by their names in a folder of hard lin
     CHECK(std::filesystem::exists(fixture.data / "blobs" / texture.substr(0, 2) / texture));
 }
 
-TEST_CASE("the owner adds the linked files to a job that needs a fix, and the hub inspects it again") {
+TEST_CASE("the owner renders a job that needs a fix without its missing files") {
+    Fixture fixture;
+    const std::string blend = fixture.upload(*fixture.ann, "blend");
+    const std::int64_t id = fixture.createJob({{"scene.blend", blend, 5}});
+    CHECK(fixture.jobs.renderAnyway(Fixture::caller(*fixture.ann), id).error().code == "bad-state");
+    ensure(fixture.database.execute("UPDATE jobs SET status = " + std::to_string(static_cast<int>(JobStatus::NeedsFix)) + ", report = '{}'"));
+    CHECK(fixture.jobs.renderAnyway(Fixture::caller(*fixture.bob), id).error().code == "not-found");
+    ensure(fixture.jobs.renderAnyway(Fixture::caller(*fixture.ann), id));
+    CHECK(fixture.integer("SELECT status FROM jobs") == static_cast<std::int64_t>(JobStatus::Waiting));
+    CHECK(fixture.integer("SELECT report IS NOT NULL FROM jobs") == 1);
+}
+
+TEST_CASE("the owner adds the linked files to a job that needs a fix, and the server inspects it again") {
     Fixture fixture;
     const std::string blend = fixture.upload(*fixture.ann, "blend");
     const std::string texture = fixture.upload(*fixture.ann, "texture");
@@ -327,4 +320,10 @@ TEST_CASE("the owner adds the linked files to a job that needs a fix, and the hu
     CHECK(fixture.integer("SELECT status FROM jobs") == static_cast<std::int64_t>(JobStatus::Inspecting));
     CHECK(fixture.integer("SELECT report IS NULL FROM jobs") == 1);
     CHECK(std::filesystem::is_regular_file(fixture.data / "files" / std::to_string(id) / "linked/b.png"));
+
+    ensure(fixture.database.execute("UPDATE jobs SET status = " + std::to_string(static_cast<int>(JobStatus::NeedsFix)) + ", report = '{}'"));
+    CHECK(add(*fixture.ann, {{"tex/a.png", blend, 5}}).error().code == "bad-path");
+    ensure(add(*fixture.ann, {{"tex/a.png", texture, 7}, {"tex/c.png", texture, 7}}));
+    CHECK(fixture.integer("SELECT COUNT(*) FROM job_files") == 4);
+    CHECK(fixture.integer("SELECT refs FROM blobs WHERE size = 7") == 1);
 }

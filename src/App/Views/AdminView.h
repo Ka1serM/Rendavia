@@ -74,6 +74,7 @@ private:
     RmlKit::UI::Action<Rendavia::deleteUser> deletingUser;
     RmlKit::UI::Query<Rendavia::nodes> nodes;
     RmlKit::UI::Derived<std::vector<NodeRow>> nodeRows;
+    RmlKit::UI::Derived<int> onlineNodeCount;
     RmlKit::UI::Action<Rendavia::setNodeState> settingNodeState;
     RmlKit::UI::Action<Rendavia::setNodeTrusted> settingNodeTrust;
     RmlKit::UI::Query<Rendavia::allJobs> allJobs;

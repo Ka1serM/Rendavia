@@ -13,6 +13,7 @@
 #include <SDL3/SDL_time.h>
 #include <monocypher.h>
 
+#include "RmlKit/Core/Utf8Path.h"
 #include "RmlKit/UI/Backend/Autostart.h"
 #include "RmlKit/UI/Backend/EmbeddedResources.h"
 #include "RmlKit/UI/Models/Model.h"
@@ -92,11 +93,11 @@ std::string hostName() {
 #endif
 }
 
-Rml::String defaultCacheFolder(const Rml::String& appId) {
+std::filesystem::path appDataFolder(const Rml::String& appId) {
     char* folder = SDL_GetPrefPath("", appId.c_str());
     if (!folder)
         return {};
-    Rml::String path = Rml::String(folder) + "cache";
+    std::filesystem::path path = RmlKit::Core::pathFromUtf8(folder);
     SDL_free(folder);
     return path;
 }
@@ -109,6 +110,16 @@ std::optional<int> localHour() {
     return local.hour;
 }
 
+//! Eevee takes any GPU through Vulkan or OpenGL; the OpenDLSS-RR denoiser of NoorRay needs the FP16 cooperative matrices of an RTX GPU.
+std::vector<Capability> capabilitiesOf(const Gpu& gpu) {
+    std::vector<Capability> capabilities{{Engine::Cycles, Device::Cpu}, {Engine::Eevee, gpu.device}};
+    if (gpu.device != Device::Cpu)
+        capabilities.push_back({Engine::Cycles, gpu.device});
+    if (gpu.device == Device::Optix)
+        capabilities.insert(capabilities.end(), {{Engine::Cycles, Device::Cuda}, {Engine::NoorRay, Device::Optix}});
+    return capabilities;
+}
+
 OfferRow offerRow(const Offer& offer) {
     return {.jobId = offer.jobId,
             .owner = offer.owner,
@@ -119,22 +130,25 @@ OfferRow offerRow(const Offer& offer) {
 }
 
 NodeService::NodeService(const RmlKit::UI::Scope scope, NodeHost host)
-    : host(std::move(host)), renderHere(scope, "renderHere", "node-render-here", false), keys("node-keys"),
+    : host(std::move(host)), dataFolder(appDataFolder(this->host.appId)), renderHere(scope, "renderHere", "node-render-here", false), keys("node-keys"),
       nodeId(scope, "nodeId", "node-id", 0), memoryMegabytes(scope, "nodeMemory", "node-memory", 16384),
-      cacheFolder(scope, "nodeCacheFolder", "node-cache-folder", defaultCacheFolder(this->host.appId)),
+      cacheFolder(scope, "nodeCacheFolder", "node-cache-folder", RmlKit::Core::utf8(dataFolder / "cache")),
       cacheMegabytes(scope, "nodeCacheMegabytes", "node-cache-megabytes", 65536), autoAcceptUsers(scope, "autoAcceptUsers", "node-auto-accept-users"),
       autoAcceptFrom(scope, "autoAcceptFrom", "node-auto-accept-from", 0), autoAcceptUntil(scope, "autoAcceptUntil", "node-auto-accept-until", 0),
       autoAcceptDraft(scope, "autoAcceptDraft"), startWithOs(scope, "startWithOs"), online(scope, "nodeOnline"), status(scope, "nodeStatus", "Off"),
-      error(scope, "nodeError"), offerRows(scope, "nodeOffers"), registering(scope, "registeringNode"),
-      setup(scope,
-            [this](const bool ready) {
-                report(ready);
-            }),
+      error(scope, "nodeError"), offerRows(scope, "nodeOffers"), registering(scope, "registeringNode"), setup(scope, dataFolder,
+                                                                                                              [this](std::optional<Gpu> gpu) {
+                                                                                                                  report(std::move(gpu));
+                                                                                                              }),
       tray(RmlKit::UI::EmbeddedResources::read("assets/icon.png"), "Rendavia") {
     if (const auto on = RmlKit::UI::isAutostartOn(this->host.appId))
         startWithOs = *on;
     else
         fail(on.error());
+    //! The entry is written again, so it names this executable and starts it in the tray.
+    if (startWithOs())
+        if (auto set = RmlKit::UI::setAutostart(this->host.appId, true); !set)
+            fail(set.error());
     scope.getClient().on<Rendavia::nodeApproved>([this](const std::int64_t id) {
         if (client && id == nodeId())
             logIn();
@@ -167,8 +181,10 @@ NodeService::NodeService(const RmlKit::UI::Scope scope, NodeHost host)
         setStartWithOs(on);
     });
     refreshTray();
-    if (auto shown = tray.show(); !shown)
+    if (auto shown = tray.show(); !shown) {
         fail(shown.error());
+        showWindow();
+    }
     if (renderHere())
         turnOn();
 }
@@ -178,14 +194,6 @@ bool NodeService::hideOnClose() {
         return false;
     SDL_HideWindow(host.window);
     return true;
-}
-
-void NodeService::useImage(std::string value) {
-    if (value == image)
-        return;
-    image = std::move(value);
-    if (renderHere())
-        setup.check(image);
 }
 
 void NodeService::setRenderHere(const bool on) {
@@ -203,16 +211,25 @@ void NodeService::turnOn() {
         keys = newKeys();
     renderHere = true;
     refreshTray();
-    if (!image.empty())
-        setup.check(image);
+    registeredGpu.reset();
+    setup.check();
     if (nodeId() != 0) {
         connect();
         return;
     }
-    status = "Registering";
-    registering.run(hostName(), keys().publicKey, host.gpu, host.vramBytes, [this](const std::int64_t id) {
+    status = "Checking the setup";
+}
+
+//! The server keeps the name and the memory of the GPU that renders, so the node registers again with each GPU that the user selects.
+void NodeService::registerGpu() {
+    if (nodeId() == 0)
+        status = "Registering";
+    registering.run(hostName(), keys().publicKey, setupGpu->name, setupGpu->memoryBytes, [this, gpu = *setupGpu](const std::int64_t id) {
+        registeredGpu = gpu;
+        const bool registered = nodeId() != 0;
         nodeId = id;
-        connect();
+        if (!registered && renderHere())
+            connect();
     });
 }
 
@@ -237,10 +254,14 @@ void NodeService::connect() {
     client->on<Rendavia::offersChanged>([this](const std::vector<Offer>& next) {
         showOffers(next);
     });
+    client->on<Rendavia::tasksChanged>([this](const std::vector<std::int64_t>& held) {
+        if (loop)
+            loop->tasksChanged(held);
+    });
 }
 
 void NodeService::logIn() {
-    //! A reconnect keeps the loop, so a render goes on while the hub restarts and the node keeps its lease.
+    //! A reconnect keeps the loop, so a render goes on while the server restarts and the node keeps its lease.
     online = false;
     status = "Signing in";
     client->call<Rendavia::nodeChallenge>({nodeId()}, [this](RmlKit::Rpc::Result<std::string> challenge) {
@@ -264,7 +285,7 @@ void NodeService::loggedIn() {
     error = "";
     online = true;
     status = "Online";
-    report(setupReady);
+    report(setupGpu);
     //! A node is either on the network and takes jobs or is off it, so it clears a pause from an older version.
     client->call<Rendavia::setPaused>({false}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
         if (!done)
@@ -328,15 +349,20 @@ void NodeService::decline(const std::int64_t jobId) {
     });
 }
 
-//! A PC that passes the setup has an NVIDIA GPU in Podman, and the render image renders these engines on it; a PC that fails it gets no jobs.
-void NodeService::report(const bool ready) {
-    setupReady = ready;
+//! A PC that passes the setup has a GPU in the sandbox, and the pinned Blender renders these engines with it; a PC that fails it gets no jobs.
+void NodeService::report(std::optional<Gpu> gpu) {
+    setupGpu = std::move(gpu);
+    if (loop)
+        loop->setGpu(setupGpu);
+    if (renderHere() && nodeId() == 0 && !setupGpu)
+        status = "The setup failed, so this PC cannot render";
+    if (renderHere() && setupGpu && setupGpu != registeredGpu)
+        registerGpu();
     if (!online())
         return;
     std::vector<Capability> capabilities;
-    if (ready)
-        capabilities = {{Engine::Cycles, Device::Optix}, {Engine::Cycles, Device::Cuda}, {Engine::Cycles, Device::Cpu},
-                        {Engine::Eevee, Device::Optix},  {Engine::NoorRay, Device::Optix}};
+    if (setupGpu)
+        capabilities = capabilitiesOf(*setupGpu);
     client->call<Rendavia::reportCapabilities>({std::move(capabilities)}, [this](RmlKit::Rpc::Result<RmlKit::Rpc::Done> done) {
         if (!done)
             fail(done.error());
@@ -380,7 +406,9 @@ void NodeService::fail(const RmlKit::Core::Error& failure) {
 NodeSettings NodeService::settings() const {
     return {.memoryMegabytes = static_cast<std::uint32_t>(memoryMegabytes()),
             .cacheMegabytes = static_cast<std::uint32_t>(cacheMegabytes()),
-            .cacheFolder = cacheFolder()};
+            .cacheFolder = RmlKit::Core::pathFromUtf8(cacheFolder().c_str()),
+            .dataFolder = dataFolder,
+            .gpu = setupGpu};
 }
 
 }

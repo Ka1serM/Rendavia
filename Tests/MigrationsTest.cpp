@@ -3,7 +3,7 @@
 #include <doctest/doctest.h>
 #include <sqlite3.h>
 
-#include "Hub/Database/Migrations.h"
+#include "Server/Database/Migrations.h"
 
 TEST_CASE("every migration runs on an empty database") {
     sqlite3* database = nullptr;
@@ -11,7 +11,7 @@ TEST_CASE("every migration runs on an empty database") {
     CHECK(opened == SQLITE_OK);
     if (opened != SQLITE_OK)
         return;
-    for (const std::string_view migration : Rendavia::Hub::migrations()) {
+    for (const std::string_view migration : Rendavia::Server::migrations()) {
         char* error = nullptr;
         const int result = sqlite3_exec(database, std::string(migration).c_str(), nullptr, nullptr, &error);
         CHECK_MESSAGE(result == SQLITE_OK, (error ? error : ""));

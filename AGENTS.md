@@ -184,14 +184,17 @@ conflict yourself.
 ## Rendavia rules
 
 - RmlKit's AGENTS.md applies in full: no exceptions, no comments except `//!` facts, no factories, no fallbacks.
-- Namespaces: `Rendavia::Shared`, `Rendavia::Hub`, `Rendavia::App`, `Rendavia::Node`. Files and folders in PascalCase.
+- Namespaces: `Rendavia::Shared`, `Rendavia::Server`, `Rendavia::App`, `Rendavia::Node`. Files and folders in PascalCase.
   The contracts in `src/Shared/Api.h` and `src/Shared/Roles.h` stay in `Rendavia`.
-- `src/` is the include root: include a header as `"Hub/Database/Migrations.h"`.
+- `src/` is the include root: include a header as `"Server/Database/Migrations.h"`.
 - A third-party library that uses exceptions must not throw into our code. Do not add one that does.
-- Every hub handler takes its caller as the first parameter (`const LoggedIn&`, `const Authorized<Role::Admin>&`,
+- Every server handler takes its caller as the first parameter (`const LoggedIn&`, `const Authorized<Role::Admin>&`,
   or the node session) and checks ownership of every job, file and node that it touches.
-- Never run Blender outside the render image. Never mount the blob cache into a container.
-- rendavia-server runs no containers. The desktop nodes inspect and render the jobs in the render image.
+- A node runs Blender only through `Node::Sandbox` (Landlock, seccomp and namespaces on Linux; an AppContainer and a job object on Windows).
+  Blender reads only its install and writes only the folder of the task. Never give the sandbox the blob cache or a folder of the user.
+- Each app pins one Blender, NoorRay and DLSS build by URL and SHA-256 in `src/App/Node/BlenderInstall.cpp`.
+  A change of the pinned Blender needs a new `protocolVersion`.
+- rendavia-server runs no Blender. It reads the blend files itself; `Blender/inspect.py` only checks that reader in the `blender` test suite.
 - Use `/var/tmp` for temporary files and build output. The presets build into `/var/tmp/<source folder>/build-<preset>`.
 - RmlKit is the submodule `external/RmlKit` on its branch `main`. Make RmlKit changes there.
 - Run the comment check with `python3 external/RmlKit/tools/check_comments.py` from the repository root.

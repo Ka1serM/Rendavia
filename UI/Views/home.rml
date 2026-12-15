@@ -2,34 +2,13 @@
     <div class="content-page">
         <section class="content-section" data-if="desktop">
             <div class="content-section-head"><h3 class="content-section-title">This PC</h3></div>
-            <card>
-                <div class="flex items-center gap-4 phone-wrap">
-                    <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-monitor.svg"/></div>
-                    <div class="flex-1 min-w-0">
-                        <p class="font-medium">Render for your friends</p>
-                        <p class="text-muted text-sm">Lend this GPU to your friends. Renders run in a sealed container without network.</p>
-                    </div>
-                    <div class="flex items-center gap-4 phone-full">
-                        <btn size="small" icon="settings" data-event-click="showView('node')">Settings</btn>
-                        <label class="toggle"><input type="checkbox" data-attrif-checked="renderHere" data-attrif-disabled="registeringNode.pending" data-event-change="setRenderHere(ev.checked)"/><span class="toggle-knob"></span></label>
-                    </div>
-                </div>
-                <div class="flex items-center gap-3" data-if="renderHere">
-                    <span class="flex-1 text-muted text-sm">{{ nodeStatus }}</span>
-                </div>
-                <div class="alert danger" data-if="registeringNode.error != '' || nodeError != ''"><p class="alert-title">{{ registeringNode.error }}{{ nodeError }}</p></div>
-                <div class="alert" data-if="renderHere && !setupBusy && setup.checks.size > 0 && !setup.ready">
-                    <p class="alert-title">This PC gets no jobs until its setup passes.</p>
-                    <btn size="small" icon="settings" data-event-click="showView('node-setup')">Open setup</btn>
-                </div>
-                <div class="flex items-center gap-2" data-if="renderHere && setupBusy"><spinner/><span class="text-muted text-sm">{{ setupLine }}</span></div>
-            </card>
+            <render-here settings=""/>
         </section>
         <section class="content-section" data-if="pcOfferRows.size > 0">
             <div class="content-section-head"><h3 class="content-section-title">Jobs for your PCs</h3><span class="text-muted text-sm">{{ pcOfferRows.size }}</span></div>
             <div class="alert danger mb-4" data-if="acceptingOffer.error != '' || decliningOffer.error != ''"><p class="alert-title">{{ acceptingOffer.error }}{{ decliningOffer.error }}</p></div>
             <div class="flex flex-col gap-3">
-                <div data-for="offer : pcOfferRows" class="item outline">
+                <div data-for="offer : pcOfferRows" class="item panel">
                     <div class="item-text">
                         <p class="item-title truncate">{{ offer.name }}</p>
                         <p class="item-detail">{{ offer.owner }} wants to render {{ offer.frames }} on {{ offer.node }}</p>
@@ -42,9 +21,9 @@
         <section class="content-section">
             <div class="content-section-head"><h3 class="content-section-title">Your jobs</h3><span class="text-muted text-sm" data-if="jobRows.size > 0">{{ jobRows.size }}</span></div>
             <p class="text-muted mb-4" data-if="jobs.loading && !jobs.ready">Loading</p>
-            <div class="alert danger mb-4" data-if="jobs.error != '' || linking.error != '' || downloadError != '' || resubmitting.error != ''"><p class="alert-title">{{ jobs.error }}{{ linking.error }}{{ downloadError }}{{ resubmitting.error }}</p></div>
+            <div class="alert danger mb-4" data-if="jobs.error != '' || linking.error != '' || downloadError != '' || resubmitting.error != '' || forcing.error != ''"><p class="alert-title">{{ jobs.error }}{{ linking.error }}{{ downloadError }}{{ resubmitting.error }}{{ forcing.error }}</p></div>
             <div class="flex flex-col gap-3">
-                <div data-for="row : jobRows" class="item outline">
+                <div data-for="row : jobRows" class="item panel">
                     <div class="item-text flex flex-col gap-2 cursor-pointer" data-event-click="openJob(row.id)">
                         <div class="flex items-center gap-2">
                             <p class="item-title truncate">{{ row.name }}</p>
@@ -57,9 +36,11 @@
                         </div>
                     </div>
                     <btn size="small" variant="primary" icon="download" data-if="row.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadZip(row.id)">Download zip</btn>
+                    <btn size="small" variant="primary" icon="folder" data-if="row.status == 'Needs a fix'" data-attrif-disabled="uploadStep != 0 && uploadStep != 6" data-event-click="addMissingFiles(row.id)">Add files</btn>
+                    <btn size="small" variant="secondary" icon="zap" data-if="row.status == 'Needs a fix'" data-attrif-disabled="forcing.pending" data-event-click="renderAnyway(row.id)">Render anyway</btn>
                     <btn size="small" variant="primary" icon="refresh-cw" data-if="row.status == 'Failed' || row.status == 'Cancelled' || row.status == 'Needs a fix'" data-attrif-disabled="resubmitting.pending" data-event-click="retryJob(row.id)">Retry</btn>
                 </div>
-                <div class="item job-drop file-drop" data-event-filedrop="dropUpload()">
+                <div class="item panel file-drop" data-event-filedrop="dropUpload()">
                     <div class="flex-1 min-w-0 flex items-center gap-4 phone-wrap" data-if="uploadStep == 0">
                         <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
                         <div class="item-text flex-1 min-w-0">
@@ -84,11 +65,12 @@
                             <p class="item-title">{{ uploadTitle }}</p>
                             <p class="item-detail">{{ uploadText }}</p>
                         </div>
-                        <div class="upload-missing flex flex-col gap-1">
-                            <p data-for="file : missingFiles" class="truncate text-muted">{{ file }}</p>
+                        <div class="max-h-60 overflow-y-auto flex flex-col gap-1">
+                            <p data-for="file : missingFiles" class="truncate text-muted shrink-0">{{ file }}</p>
                         </div>
                         <div class="flex items-center gap-2">
                             <btn size="small" variant="primary" icon="folder" data-event-click="searchFolder()">Choose folder</btn>
+                            <btn size="small" variant="secondary" icon="zap" data-event-click="renderUploadAnyway()">Render anyway</btn>
                             <btn size="small" variant="ghost" data-event-click="resetUpload()">Keep job</btn>
                         </div>
                     </div>
@@ -104,8 +86,7 @@
                     <div class="flex-1 min-w-0">
                         <p class="font-medium">Render nodes</p>
                         <p class="text-muted text-sm" data-if="nodes.ready && nodeRows.size == 0">No render nodes yet.</p>
-                        <p class="text-muted text-sm" data-if="nodeRows.size == 1">One PC renders for this network.</p>
-                        <p class="text-muted text-sm" data-if="nodeRows.size > 1">{{ nodeRows.size }} PCs render for this network.</p>
+                        <p class="text-muted text-sm" data-if="nodeRows.size > 0">{{ onlineNodeCount }} of {{ nodeRows.size }} PCs are online.</p>
                     </div>
                     <div class="flex phone-full"><btn size="small" icon="settings" data-event-click="showView('admin-nodes')">Manage</btn></div>
                 </div>
@@ -113,7 +94,8 @@
                 <div class="item-group" data-if="nodeRows.size > 0">
                     <div data-for="row : nodeRows" class="item small">
                         <div class="item-text"><p class="item-title">{{ row.name }}</p><p class="item-detail">{{ row.hardware }}</p><p class="item-detail">Owner: {{ row.owner }}</p></div>
-                        <span data-attr-class="'badge ' + row.tone">{{ row.state }}</span>
+                        <span data-if="!row.approved" data-attr-class="'badge ' + row.tone">{{ row.state }}</span>
+                        <span data-if="row.approved" data-attr-class="row.online ? 'badge success' : 'badge outline'">{{ row.online ? 'Online' : 'Offline' }}</span>
                         <btn size="small" variant="primary" data-if="!row.approved" data-attrif-disabled="settingNodeState.pending" data-event-click="approveNode(row.id)">Approve</btn>
                     </div>
                 </div>

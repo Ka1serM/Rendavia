@@ -2,7 +2,7 @@
     <div class="content-page">
         <div class="alert warning mb-4" data-if="mustChangePassword"><p class="alert-title">Choose a new password before you continue.</p></div>
         <section class="content-section">
-            <div class="item outline">
+            <div class="item panel">
                 <avatar>{{ initials }}</avatar>
                 <div class="item-text"><p class="item-title">{{ session.user }}</p><p class="item-detail">{{ roleName }}</p></div>
                 <btn variant="secondary" icon="log-out" data-attrif-disabled="loggingOut.pending" data-event-click="logOut()">Log out</btn>

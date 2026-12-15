@@ -2,12 +2,12 @@
 
 #include <doctest/doctest.h>
 
-#include "Hub/Database/SqliteTokenStore.h"
+#include "Server/Database/SqliteTokenStore.h"
 #include "Shared/Roles.h"
 
 using namespace std::chrono_literals;
-using Rendavia::Hub::Database;
-using Rendavia::Hub::SqliteTokenStore;
+using Rendavia::Server::Database;
+using Rendavia::Server::SqliteTokenStore;
 using RmlKit::Rpc::TokenOwner;
 
 namespace {

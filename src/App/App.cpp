@@ -4,15 +4,16 @@
 #if !PLATFORM_WEB
 #include "App/Node/NodeService.h"
 #endif
+#include <cctype>
+
 #include "App/Views/JobsView.h"
 #include "App/Views/LoginView.h"
 #include "App/Views/UploadView.h"
 #include "RmlKit/UI/Backend/Dispatcher.h"
 #include "RmlKit/UI/Backend/OpenLink.h"
+#include "RmlKit/UI/Backend/Styles.h"
 #include "RmlKit/UI/Models/Persisted.h"
 #include "Shared/Api.h"
-
-#include <cctype>
 
 #if PLATFORM_WEB
 #include <emscripten/em_js.h>
@@ -36,11 +37,11 @@ constexpr const char* latestRelease = "https://github.com/Ka1serM/Rendavia/relea
 //! A phone, a tablet and a Mac get no file, because the app is only for Windows and Linux.
 EM_JS(int, browserPlatform, (), {
     const agent = navigator.userAgent;
-    if (/Android|iPhone|iPad|Mobile|CrOS/.test(agent))
+    if (/ Android | iPhone | iPad | Mobile | CrOS /.test(agent))
         return 0;
-    if (/Windows/.test(agent))
+    if (/ Windows /.test(agent))
         return 1;
-    return /Linux|X11/.test(agent) ? 2 : 0;
+    return / Linux | X11 /.test(agent) ? 2 : 0;
 });
 
 Rml::String appFile() {
@@ -58,6 +59,14 @@ Rml::String appFile() {
     return {};
 }
 #endif
+
+ColorScheme colorSchemeNamed(const Rml::String& name) {
+    if (name == "light")
+        return ColorScheme::Light;
+    if (name == "dark")
+        return ColorScheme::Dark;
+    return ColorScheme::System;
+}
 }
 
 class App final : public Application {
@@ -66,30 +75,20 @@ public:
         getRouter().guard([this](const Rml::String& view) {
             return guard(view);
         });
-        on("toggleSidebar", [this] {
-            sidebar = !sidebar();
-        });
-        on("toggleDrawer", [this] {
-            drawer = !drawer();
-        });
-        on("pickView", [this](const Rml::String& view) {
-            drawer = false;
-            getRouter().show(view);
-        });
-        getHotkeys().bind("Mod+B", [this] {
-            sidebar = !sidebar();
+        on("nextColorScheme", [this] {
+            colorScheme = colorScheme() == "system" ? "light" : colorScheme() == "light" ? "dark" : "system";
         });
         on("downloadApp", [this] {
             if (auto opened = openLink(latestRelease + appDownload()); !opened)
                 linkError = opened.error().message;
         });
         on("openDownloadPage", [this] {
-            //! The link comes from the hub, so only a web page may open, never a file or another app.
-            if (!hub().data.downloadUrl.starts_with("https://")) {
-                linkError = "The hub sent a download link that is not a web page.";
+            //! The link comes from the server, so only a web page may open, never a file or another app.
+            if (!serverInfo().data.downloadUrl.starts_with("https://")) {
+                linkError = "The server sent a download link that is not a web page.";
                 return;
             }
-            if (auto opened = openLink(hub().data.downloadUrl); !opened)
+            if (auto opened = openLink(serverInfo().data.downloadUrl); !opened)
                 linkError = opened.error().message;
         });
     }
@@ -116,11 +115,11 @@ private:
         return view;
     }
 
-    Query<Rendavia::hello> hub{this, "hub", [] {
-                                   return Rendavia::protocolVersion;
-                               }};
+    Query<Rendavia::hello> serverInfo{this, "serverInfo", [] {
+                                          return Rendavia::protocolVersion;
+                                      }};
     Derived<bool> updateRequired{this, "updateRequired", [this] {
-                                     return hub().ready && hub().data.protocolVersion != Rendavia::protocolVersion;
+                                     return serverInfo().ready && serverInfo().data.protocolVersion != Rendavia::protocolVersion;
                                  }};
     Query<Rendavia::me> me{this, "me"};
     Effect guardMe{[this] {
@@ -142,10 +141,11 @@ private:
     Derived<Rml::String> roleName{this, "roleName", [this]() -> Rml::String {
                                       return isAdmin() ? "Admin" : "Friend";
                                   }};
-    State<bool> accountMenu{this, "accountMenu"};
-    Persisted<bool> sidebar{this, "sidebar", "sidebar", true};
-    State<bool> drawer{this, "drawer"};
     State<Rml::String> linkError{this, "linkError"};
+    Persisted<Rml::String> colorScheme{this, "colorScheme", "colorScheme", "system"};
+    Effect applyColorScheme{[this] {
+        Styles::setColorScheme(colorSchemeNamed(colorScheme()));
+    }};
     LoginView login{this, getRouter()};
     JobsView jobs{this, getRouter(), getWindow()};
     UploadView upload{this, getWindow(), [this](std::int64_t) {
@@ -159,17 +159,9 @@ private:
                            {.appId = "dev.marcelk.rendavia",
                             .serverUrl = serverUrl,
                             .window = getWindow(),
-                            .gpu = getRenderer().getDevice().getInfo().name,
-                            .vramBytes = static_cast<std::int64_t>(getRenderer().getDevice().getInfo().memoryBytes),
                             .quit = [this] {
                                 quit();
-                            }}};
-    Effect nodeImage{[this] {
-        if (!hub().ready)
-            return;
-        //! The setup check reads and writes states, which an effect must not do while it tracks its reads.
-        RmlKit::UI::Dispatcher::postUi([this, image = hub().data.image]() mutable { node.useImage(std::move(image)); });
-    }};
+                            } }};
 #else
     //! The web page has no node, but the home view lists its offers, and a list needs its variable.
     State<std::vector<Rml::String>> nodeOffers{this, "nodeOffers"};

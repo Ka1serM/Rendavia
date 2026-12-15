@@ -4,13 +4,13 @@
 
 #include <doctest/doctest.h>
 
-#include "Hub/Users/LoginLimiter.h"
-#include "Hub/Users/UserService.h"
+#include "Server/Users/LoginLimiter.h"
+#include "Server/Users/UserService.h"
 
 using namespace std::chrono_literals;
 using Rendavia::Role;
-using Rendavia::Hub::LoginLimiter;
-using Rendavia::Hub::UserService;
+using Rendavia::Server::LoginLimiter;
+using Rendavia::Server::UserService;
 
 namespace {
 
@@ -18,7 +18,7 @@ std::filesystem::path freshFile() {
     const auto folder = std::filesystem::temp_directory_path() / "RendaviaUserServiceTest";
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
-    return folder / "hub.sqlite";
+    return folder / "db.sqlite";
 }
 
 template <typename Value>

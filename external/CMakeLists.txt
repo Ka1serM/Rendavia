@@ -3,7 +3,7 @@ if(PLATFORM_WEB)
     return()
 endif()
 
-foreach(submodule libzip zlib reproc glaze doctest)
+foreach(submodule libzip zlib reproc glaze doctest zstd)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${submodule}/.git")
         message(FATAL_ERROR "external/${submodule} is missing. Run: git submodule update --init --recursive")
     endif()
@@ -50,6 +50,13 @@ add_external_subdirectory(reproc)
 
 set(glaze_INSTALL OFF CACHE BOOL "" FORCE)
 add_external_subdirectory(glaze)
+
+#! The hub only reads zstd blend files, so it builds only the decompressor of zstd.
+file(GLOB zstd_sources zstd/lib/common/*.c zstd/lib/decompress/*.c)
+add_library(zstd STATIC ${zstd_sources})
+target_include_directories(zstd SYSTEM PUBLIC zstd/lib)
+target_compile_definitions(zstd PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0 ZSTD_MULTITHREAD=0)
+target_compile_options(zstd PRIVATE -w)
 
 set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
 set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE BOOL "" FORCE)

@@ -7,11 +7,13 @@
 #include <stop_token>
 #include <utility>
 
+#include "App/Node/BlenderInstall.h"
 #include "App/Node/Progress.h"
+#include "App/Node/Sandbox.h"
 #include "App/Node/Workspace.h"
 #include "RmlKit/Core/Utf8Path.h"
 #include "RmlKit/UI/Backend/Dispatcher.h"
-#include "Shared/Podman/PodmanRunner.h"
+#include "RmlKit/UI/Backend/EmbeddedResources.h"
 
 namespace Rendavia::Node {
 
@@ -25,19 +27,13 @@ using RmlKit::UI::Dispatcher;
 
 constexpr std::size_t logLimit = 16 * 1024;
 constexpr std::size_t uploadWindow = 4;
-constexpr std::string_view outputPrefix = "/job/out/";
-constexpr std::string_view projectPrefix = "/job/project/";
 constexpr auto retryDelay = std::chrono::seconds(2);
 //! Blender prints a line for each few samples, so a render that prints nothing for this long hangs and gives the node back.
 constexpr auto silenceLimit = std::chrono::minutes(30);
 
-//! After the hub restarts, calls fail until the node has logged in again, but the lease of the node stays in the database.
-bool waitsForHub(const Error& error) {
+//! After the server restarts, calls fail until the node has logged in again, but the lease of the node stays in the database.
+bool waitsForServer(const Error& error) {
     return error.code == "disconnected" || error.code == "unauthorized";
-}
-
-std::chrono::seconds heartbeatInterval(std::int64_t leaseSeconds) {
-    return std::chrono::seconds(std::clamp<std::int64_t>(leaseSeconds / 4, 1, 5));
 }
 
 void appendTail(std::string& tail, std::string_view line) {
@@ -71,44 +67,41 @@ Result<std::vector<OutputFile>> collectOutputs(const Workspace& workspace) {
 }
 
 struct RenderTask::Run {
-    Run(std::string containerName, std::filesystem::path folder) : runner(std::move(containerName)), workspace(std::move(folder)) {}
+    explicit Run(std::filesystem::path folder) : workspace(std::move(folder)) {}
 
-    Shared::PodmanRunner runner;
+    Sandbox sandbox;
     Workspace workspace;
     std::atomic<std::int32_t> frame = 0;
-    std::atomic<float> fraction = 0.0f;
     std::atomic<std::chrono::steady_clock::rep> heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
 };
 
-//! Blender reports a frame while the container still runs, so the node uploads a contained copy and never a path that the job can point elsewhere.
-std::optional<OutputFile> savedOutput(std::string_view containerPath, const std::filesystem::path& project, const std::filesystem::path& output,
+std::optional<OutputFile> savedOutput(std::string_view savedPath, const std::filesystem::path& project, const std::filesystem::path& output,
                                       const std::filesystem::path& staging) {
-    const bool inOutput = containerPath.starts_with(outputPrefix);
-    if (!inOutput && !containerPath.starts_with(projectPrefix))
-        return std::nullopt;
-    const std::string relative(containerPath.substr(inOutput ? outputPrefix.size() : projectPrefix.size()));
-    const std::filesystem::path relativePath = RmlKit::Core::pathFromUtf8(relative.c_str());
-    if (!isSafeRelative(relativePath))
-        return std::nullopt;
-    std::filesystem::path copy = staging / relativePath;
-    if (!copyContained(inOutput ? output : project, relativePath, copy))
-        return std::nullopt;
-    return OutputFile{std::move(copy), RmlKit::Core::utf8(relativePath.generic_u8string())};
+    const std::filesystem::path saved = RmlKit::Core::pathFromUtf8(std::string(savedPath).c_str());
+    for (const std::filesystem::path* root : {&output, &project}) {
+        const std::filesystem::path relative = saved.lexically_relative(*root);
+        if (!isSafeRelative(relative))
+            continue;
+        std::filesystem::path copy = staging / relative;
+        if (!copyContained(*root, relative, copy))
+            return std::nullopt;
+        return OutputFile{std::move(copy), RmlKit::Core::utf8(relative.generic_u8string())};
+    }
+    return std::nullopt;
 }
 
 RenderTask::RenderTask(RmlKit::Rpc::Client& client, BlobCache& cache, Lease lease, RenderTaskOptions options, Ended ended)
     : client(client), cache(cache), lease(std::move(lease)), options(std::move(options)), ended(std::move(ended)),
-      run(std::make_shared<Run>(std::format("rendavia-task-{}", this->lease.taskId), this->options.workFolder / std::to_string(this->lease.taskId))) {}
+      run(std::make_shared<Run>(this->options.workFolder / std::to_string(this->lease.taskId))) {}
 
 RenderTask::~RenderTask() {
     if (filling)
         cache.cancel();
-    stopContainer();
+    stopBlender();
 }
 
 void RenderTask::start() {
     filling = true;
-    nextHeartbeat = std::chrono::steady_clock::now() + heartbeatInterval(lease.leaseSeconds);
     cache.fill(lease.files, [weak = std::weak_ptr(self)](Result<void> result) {
         if (const auto task = weak.lock())
             (*task)->filled(std::move(result));
@@ -122,17 +115,15 @@ void RenderTask::tick(std::chrono::steady_clock::time_point now) {
         pumpUploads();
         finishIfDone();
     }
-    //! A new frame sends a heartbeat at once, so the job page counts the frames while Blender renders.
     const std::int32_t frame = run->frame.load();
-    if (reported || (now < nextHeartbeat && frame == sentFrame))
+    if (reported || frame == sentFrame)
         return;
     sentFrame = frame;
-    nextHeartbeat = now + heartbeatInterval(lease.leaseSeconds);
-    client.call<Rendavia::heartbeat>({lease.taskId, run->frame.load(), run->fraction.load()}, [weak = std::weak_ptr(self)](Result<Done> result) {
+    client.call<Rendavia::reportFrame>({lease.taskId, frame}, [weak = std::weak_ptr(self)](Result<Done> result) {
         if (result)
             return;
         if (const auto task = weak.lock())
-            (*task)->heartbeatFailed(result.error());
+            (*task)->frameNotReported(result.error());
     });
 }
 
@@ -152,58 +143,53 @@ void RenderTask::filled(Result<void> result) {
 }
 
 void RenderTask::render() {
-    if (!Shared::isRenderImage(lease.imageDigest)) {
-        problem = Error{"render-image", "The hub named an image that is not the render image of Rendavia."};
-        finishIfDone();
-        return;
-    }
     rendering = true;
     run->frame = lease.frameStart;
     run->heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
-    std::vector<std::string> arguments = Shared::renderArguments(run->runner.name(), {.image = lease.imageDigest,
-                                                                                      .workspace = run->workspace.getProject(),
-                                                                                      .output = run->workspace.getOutput(),
-                                                                                      .memoryMegabytes = options.memoryMegabytes,
-                                                                                      .blendPath = lease.blendPath,
-                                                                                      .startFrame = lease.frameStart,
-                                                                                      .endFrame = lease.frameEnd,
-                                                                                      .device = lease.device});
-    Dispatcher::run(
-        [weak = std::weak_ptr(self), run = run, files = lease.files, blobFolder = cache.getFolder(), arguments = std::move(arguments)](std::stop_token stop) {
-            const std::stop_callback cancelOnStop(stop, [&run] {
-                run->runner.cancel();
-            });
-            RenderOutcome outcome{.status = 0, .outputs = {}, .log = {}};
-            if (auto prepared = run->workspace.fill(files, blobFolder); !prepared) {
-                outcome.status = std::unexpected(std::move(prepared.error()));
-            } else {
-                outcome.status = run->runner.run(arguments, [&](Shared::OutputStream, std::string_view line) {
-                    run->heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
-                    appendTail(outcome.log, line);
-                    const ProgressLine progress = parseProgressLine(line);
-                    if (progress.frame && *progress.frame != run->frame.exchange(*progress.frame))
-                        run->fraction = 0.0f;
-                    if (progress.sampleFraction)
-                        run->fraction = *progress.sampleFraction;
-                    if (!progress.saved)
-                        return;
-                    std::optional<OutputFile> output = savedOutput(*progress.saved, run->workspace.getProject(), run->workspace.getOutput(),
-                                                                           run->workspace.getOutput().parent_path() / "staged");
-                    if (!output)
-                        return;
-                    Dispatcher::postUi([weak, output = std::move(*output)]() mutable {
-                        if (const auto task = weak.lock())
-                            (*task)->saved(std::move(output));
-                    });
-                });
-                outcome.outputs = collectOutputs(run->workspace);
-            }
-            outcome.log = lastBytes(std::move(outcome.log));
-            Dispatcher::postUi([weak, outcome = std::move(outcome)]() mutable {
-                if (const auto task = weak.lock())
-                    (*task)->rendered(std::move(outcome));
-            });
+    std::vector<std::string> arguments = renderArguments({.project = run->workspace.getProject(),
+                                                          .output = run->workspace.getOutput(),
+                                                          .blendPath = lease.blendPath,
+                                                          .startFrame = lease.frameStart,
+                                                          .endFrame = lease.frameEnd,
+                                                          .device = lease.device},
+                                                         RmlKit::UI::EmbeddedResources::read("Blender/paths.py"));
+    Dispatcher::run([weak = std::weak_ptr(self), run = run, files = lease.files, blobFolder = cache.getFolder(), blender = BlenderInstall(options.dataFolder),
+                     memoryMegabytes = options.memoryMegabytes, gpu = options.gpu, arguments = std::move(arguments)](std::stop_token stop) mutable {
+        const std::stop_callback cancelOnStop(stop, [&run] {
+            run->sandbox.cancel();
         });
+        RenderOutcome outcome{.status = 0, .outputs = {}, .log = {}};
+        auto prepared = run->workspace.fill(files, blobFolder).and_then([&] {
+            return blender.command(std::move(arguments), run->workspace.getFolder(), run->workspace.getProject(), memoryMegabytes, std::move(gpu));
+        });
+        if (!prepared) {
+            outcome.status = std::unexpected(std::move(prepared.error()));
+        } else {
+            outcome.status = run->sandbox.run(*prepared, [&](std::string_view line) {
+                run->heardAt = std::chrono::steady_clock::now().time_since_epoch().count();
+                appendTail(outcome.log, line);
+                const ProgressLine progress = parseProgressLine(line);
+                if (progress.frame)
+                    run->frame = *progress.frame;
+                if (!progress.saved)
+                    return;
+                std::optional<OutputFile> output =
+                    savedOutput(*progress.saved, run->workspace.getProject(), run->workspace.getOutput(), run->workspace.getOutput().parent_path() / "staged");
+                if (!output)
+                    return;
+                Dispatcher::postUi([weak, output = std::move(*output)]() mutable {
+                    if (const auto task = weak.lock())
+                        (*task)->saved(std::move(output));
+                });
+            });
+            outcome.outputs = collectOutputs(run->workspace);
+        }
+        outcome.log = lastBytes(std::move(outcome.log));
+        Dispatcher::postUi([weak, outcome = std::move(outcome)]() mutable {
+            if (const auto task = weak.lock())
+                (*task)->rendered(std::move(outcome));
+        });
+    });
 }
 
 void RenderTask::saved(OutputFile output) {
@@ -253,7 +239,8 @@ void RenderTask::pumpUploads() {
             });
         };
         active.push_back(
-            {std::make_unique<RmlKit::Rpc::BlobUpload>(client, std::format("job/{}/{}", lease.jobId, output.relative), output.file, std::move(done)), id, output});
+            {std::make_unique<RmlKit::Rpc::BlobUpload>(client, std::format("job/{}/{}", lease.jobId, output.relative), output.file, std::move(done)), id,
+             output});
     }
 }
 
@@ -263,9 +250,9 @@ void RenderTask::uploaded(std::uint64_t id, Result<void> result) {
         return;
     OutputFile output = std::move(upload->output);
     active.erase(upload);
-    if (!result && waitsForHub(result.error()) && !problem) {
+    if (!result && waitsForServer(result.error()) && !problem) {
         queued.push_front(std::move(output));
-        waitForHub();
+        waitForServer();
         return;
     }
     if (!result) {
@@ -276,15 +263,21 @@ void RenderTask::uploaded(std::uint64_t id, Result<void> result) {
     finishIfDone();
 }
 
-void RenderTask::waitForHub() {
+void RenderTask::waitForServer() {
     retryAt = std::chrono::steady_clock::now() + retryDelay;
 }
 
-void RenderTask::heartbeatFailed(const Error& error) {
-    if (waitsForHub(error))
+void RenderTask::frameNotReported(const Error& error) {
+    if (!waitsForServer(error)) {
+        loseLease(error);
         return;
+    }
+    sentFrame = 0;
+}
+
+void RenderTask::loseLease(Error error) {
     leaseLost = true;
-    abort(error);
+    abort(std::move(error));
 }
 
 void RenderTask::abort(Error error) {
@@ -296,16 +289,13 @@ void RenderTask::abort(Error error) {
         cache.cancel();
         filling = false;
     }
-    stopContainer();
+    stopBlender();
     finishIfDone();
 }
 
-void RenderTask::stopContainer() {
-    if (!rendering)
-        return;
-    Dispatcher::run([run = run](std::stop_token) {
-        run->runner.cancel();
-    });
+void RenderTask::stopBlender() {
+    if (rendering)
+        run->sandbox.cancel();
 }
 
 void RenderTask::finishIfDone() {
@@ -330,9 +320,9 @@ void RenderTask::finishIfDone() {
 }
 
 void RenderTask::report(Result<void> result) {
-    if (!result && waitsForHub(result.error())) {
+    if (!result && waitsForServer(result.error())) {
         reported = false;
-        waitForHub();
+        waitForServer();
         return;
     }
     if (!result)

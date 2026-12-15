@@ -1,31 +1,28 @@
-/*! Cards, rows and tables are opaque, so the glow only shows around them: white in the light theme and black in the dark theme. */
-.card, .item.outline, .job-drop, .table { background-color: #ffffff; }
-.job-drop { border-color: #0a0a0a1a; }
-.job-drop.file-over { border-color: #8f8f8fb3; background-color: #f2f2f2; }
-@media (theme: dark) {
-    .card, .item.outline, .job-drop, .table { background-color: #000000; }
-    .job-drop { border-color: #ffffff29; }
-    .job-drop.file-over { background-color: #141414; }
-}
-.upload-missing { max-height: 240dp; overflow-y: auto; }
-/*! A card with one form keeps its width on a desktop and shrinks to fit a phone. */
-.form-card { width: 360dp; max-width: 100%; box-sizing: border-box; }
-/*! A job row has more than one line, so it is as tall as its text. */
-.job-row { height: auto; padding-top: 8dp; padding-bottom: 8dp; }
-/*! A phone shows a short form of a table, so its columns fit. */
-.phone-only { display: none; }
+/*! The themes tint every svg with image-color, which turns the logo black in light mode; white keeps its colours. */
+.brand-mark, .brand-logo { image-color: #ffffff; }
 
-.title-download { margin-right: 8dp; }
+.brand-mark { width: 20.5dp; height: 24dp; }
 
-/*! On a phone the login sits at the top, so the keyboard does not cover it, and a row can put its actions on a line of their own. */
+.brand-logo { flex: 0 0 auto; width: 109.3dp; height: 128dp; }
+
+.scheme-button { display: flex; align-items: center; justify-content: center; width: 32dp; height: 32dp; margin-left: 4dp; }
+
+.scheme-button svg { width: 16dp; height: 16dp; }
+
+.scheme-icon { display: none; }
+
+.scheme-icon.on { display: block; animation: 0.15s sine-out scheme-in; }
+
+.scheme-icon.sun.on { animation: 0.15s sine-out sun-in; }
+
+@keyframes sun-in { from { transform: rotate(-90deg) scale(0); } to { transform: rotate(0deg) scale(1); } }
+
+@keyframes scheme-in { from { transform: rotate(90deg) scale(0); } to { transform: rotate(0deg) scale(1); } }
+
+/*! On a phone the login sits at the top, so the keyboard does not cover it. */
 @media (max-width: 560dp) {
     #login { justify-content: flex-start; padding: 24dp 16dp; }
-
-    .phone-wrap { flex-wrap: wrap; }
-
-    .phone-full { flex: 1 1 100%; }
-
-    .phone-hide { display: none; }
-
-    .phone-only { display: block; }
+    #login .brand-logo { width: 68.3dp; height: 80dp; }
 }
+
+.gpu-toggle input { pointer-events: none; }

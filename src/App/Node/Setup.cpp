@@ -1,153 +1,103 @@
 #include "App/Node/Setup.h"
 
-#include <charconv>
-#include <fstream>
+#include <algorithm>
+#include <format>
+#include <system_error>
 #include <utility>
+
+#include "RmlKit/Core/Utf8Path.h"
+#include "RmlKit/UI/Backend/EmbeddedResources.h"
 
 namespace Rendavia::Node {
 
 namespace {
 
-using RmlKit::Core::Error;
-using RmlKit::Core::fail;
-using Shared::OutputStream;
+constexpr std::string_view gpuCheck = "GPU in the sandbox";
+constexpr std::size_t shownLines = 20;
 
-constexpr int minimumPodmanMajor = 5;
-constexpr std::string_view cdiGenerate = "sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml";
+SetupCheck passed(std::string_view name) {
+    return SetupCheck{.name = std::string(name), .passed = true};
+}
 
-struct Captured {
-    int status = 0;
-    std::string out;
-    std::string err;
-};
+SetupCheck failed(std::string_view name, std::string problem) {
+    return SetupCheck{.name = std::string(name), .problem = std::move(problem)};
+}
 
-std::expected<Captured, Error> capture(const std::vector<std::string>& arguments) {
-    Captured captured;
-    const auto status = Shared::runPodman(arguments, [&](OutputStream stream, std::string_view line) {
-        (stream == OutputStream::Out ? captured.out : captured.err).append(line);
+RmlKit::Rpc::Result<std::vector<Gpu>> listGpus(const BlenderInstall& blender, const std::filesystem::path& folder, std::optional<Gpu> only) {
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
+    auto command = blender.command(deviceArguments(RmlKit::UI::EmbeddedResources::read("Blender/devices.py")), folder, folder, 0, std::move(only));
+    if (!command)
+        return std::unexpected(std::move(command.error()));
+    std::vector<std::string> lines;
+    std::vector<Gpu> gpus;
+    Sandbox sandbox;
+    const auto status = sandbox.run(*command, [&](std::string_view line) {
+        if (auto gpu = parseDeviceLine(line))
+            gpus.push_back(std::move(*gpu));
+        if (lines.size() < shownLines)
+            lines.emplace_back(line);
     });
+    std::filesystem::remove_all(folder, error);
     if (!status)
         return std::unexpected(status.error());
-    captured.status = *status;
-    return captured;
+    std::string output;
+    for (const std::string& line : lines)
+        output.append("\n").append(line);
+    if (*status != 0)
+        return RmlKit::Core::fail("gpu-check", std::format("Blender stopped in the sandbox with exit code {}:{}", *status, output));
+    if (gpus.empty())
+        return RmlKit::Core::fail("gpu-check", "Blender finds no GPU in the sandbox. Install the driver of the GPU, then check again." + output);
+    return gpus;
 }
 
-SetupCheck passed(std::string name) {
-    return SetupCheck{.name = std::move(name), .passed = true};
+const Gpu* selectedIn(const std::vector<Gpu>& gpus, const std::string_view selected) {
+    if (selected.empty())
+        return gpus.size() == 1 ? &gpus.front() : nullptr;
+    const auto found = std::ranges::find(gpus, selected, &Gpu::location);
+    return found == gpus.end() ? nullptr : &*found;
 }
 
-SetupCheck failed(std::string name, std::string problem, std::vector<std::string> fix) {
-    return SetupCheck{.name = std::move(name), .problem = std::move(problem), .fix = std::move(fix)};
-}
-
-std::vector<std::string> installPodman() {
-    if constexpr (PLATFORM_WINDOWS)
-        return {"winget install RedHat.Podman"};
-    return {"sudo dnf install podman", "sudo apt install podman"};
-}
-
-int majorVersion(std::string_view version) {
-    int major = 0;
-    std::from_chars(version.data(), version.data() + version.size(), major);
-    return major;
-}
-
-SetupCheck checkPodman() {
-    const auto version = capture({"--version"});
-    if (!version)
-        return failed("Podman", "Podman is not installed: " + version.error().message, installPodman());
-    if (version->status != 0)
-        return failed("Podman", "podman --version failed: " + version->err, installPodman());
-    const std::string_view text = version->out;
-    const std::size_t digit = text.find_first_of("0123456789");
-    if (digit == std::string_view::npos || majorVersion(text.substr(digit)) < minimumPodmanMajor)
-        return failed("Podman", "Rendavia needs Podman 5 or later. This PC has: " + version->out, installPodman());
-    return passed("Podman");
-}
-
-SetupCheck checkMachine() {
-    const auto state = capture({"machine", "inspect", "--format", "{{.State}}"});
-    if (!state)
-        return failed("Podman machine", state.error().message, {"podman machine init", "podman machine start"});
-    if (state->status != 0)
-        return failed("Podman machine", "No Podman machine exists.", {"podman machine init", "podman machine start"});
-    if (state->out != "running")
-        return failed("Podman machine", "The Podman machine is " + state->out + ".", {"podman machine start"});
-    return passed("Podman machine");
-}
-
-char firstCharacter(const char* path) {
-    std::ifstream file(path);
-    char value = '\0';
-    file.get(value);
-    return value;
-}
-
-bool deviceAccessBlocked() {
-    return firstCharacter("/sys/fs/selinux/enforce") == '1' && firstCharacter("/sys/fs/selinux/booleans/container_use_devices") == '0';
-}
-
-std::vector<std::string> enableGpu() {
-    if constexpr (PLATFORM_WINDOWS)
-        return {"podman machine ssh \"sudo curl -fsSL -o /etc/yum.repos.d/nvidia-container-toolkit.repo "
-                "https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo\"",
-                "podman machine ssh \"sudo dnf install -y nvidia-container-toolkit\"", "podman machine ssh \"" + std::string(cdiGenerate) + "\""};
-    return {std::string(cdiGenerate)};
-}
-
-SetupCheck checkGpu() {
-    const auto info = Shared::readPodmanInfo();
-    if (!info)
-        return failed("GPU", info.error().message, enableGpu());
-    if (!info->gpu)
-        return failed("GPU", "Podman has no CDI device nvidia.com/gpu=all. Install the NVIDIA driver and nvidia-container-toolkit, then make the CDI file.",
-                      enableGpu());
-    //! The render container keeps its SELinux label, so SELinux must let containers use the GPU device.
-    if (deviceAccessBlocked())
-        return failed("GPU", "SELinux does not let containers use the GPU.", {"sudo setsebool -P container_use_devices on"});
-    return passed("GPU");
-}
-
-SetupCheck checkImage(std::string_view image) {
-    if (!Shared::isRenderImage(image))
-        return failed("Render image", "The hub named an image that is not the render image of Rendavia.", {});
-    const auto exists = capture({"image", "exists", std::string(image)});
-    if (!exists)
-        return failed("Render image", exists.error().message, {"podman pull " + std::string(image)});
-    if (exists->status != 0)
-        return failed("Render image", "The render image is not on this PC.", {"podman pull " + std::string(image)});
-    return passed("Render image");
+SetupCheck checkGpu(const BlenderInstall& blender, const std::filesystem::path& folder, const std::string_view selected, SetupReport& report) {
+    auto all = listGpus(blender, folder, std::nullopt);
+    if (!all)
+        return failed(gpuCheck, all.error().message);
+    report.gpus = std::move(*all);
+    const Gpu* gpu = selectedIn(report.gpus, selected);
+    if (!gpu && selected.empty())
+        return failed(gpuCheck, "This PC has more than one GPU. Select the GPU that renders for your friends.");
+    if (!gpu)
+        return failed(gpuCheck, std::format("This PC has no GPU at {}. Select another GPU.", selected));
+    report.gpu = gpu->location;
+    auto only = listGpus(blender, folder, *gpu);
+    if (!only)
+        return failed(gpuCheck, only.error().message);
+    if (only->size() != 1 || only->front().location != gpu->location)
+        return failed(gpuCheck, std::format("Blender sees other GPUs than the {} at {} in the sandbox.", gpu->name, gpu->location));
+    return passed(gpuCheck);
 }
 
 }
 
-SetupReport checkSetup(std::string_view image) {
+SetupReport checkSetup(const BlenderInstall& blender, const std::filesystem::path& folder, const std::string_view selectedGpu) {
     SetupReport report;
-    const auto add = [&](SetupCheck check) {
-        report.checks.push_back(std::move(check));
-        return report.checks.back().passed;
-    };
-    if (!add(checkPodman()))
+    if (!blender.isInstalled()) {
+        report.checks.push_back(failed(blenderCheck, "Blender is not installed for Rendavia."));
         return report;
-    if constexpr (PLATFORM_WINDOWS)
-        if (!add(checkMachine()))
-            return report;
-    if (!add(checkGpu()) || !add(checkImage(image)))
-        return report;
-    report.ready = true;
+    }
+    report.checks.push_back(passed(blenderCheck));
+    report.checks.push_back(checkGpu(blender, folder, selectedGpu, report));
+    report.ready = report.checks.back().passed;
     return report;
 }
 
-std::expected<void, Error> pullImage(std::string_view image, const Shared::LineHandler& lines) {
-    if (!Shared::isRenderImage(image))
-        return fail("render-image", "The hub named an image that is not the render image of Rendavia.");
-    const std::vector<std::string> arguments{"pull", std::string(image)};
-    const auto status = Shared::runPodman(arguments, lines);
-    if (!status)
-        return std::unexpected(status.error());
-    if (*status != 0)
-        return fail("podman-pull", "podman pull failed with exit code " + std::to_string(*status));
-    return {};
+std::optional<Gpu> renderingGpu(const SetupReport& report) {
+    if (!report.ready)
+        return std::nullopt;
+    const auto found = std::ranges::find(report.gpus, report.gpu, &Gpu::location);
+    if (found == report.gpus.end())
+        return std::nullopt;
+    return *found;
 }
 
 }

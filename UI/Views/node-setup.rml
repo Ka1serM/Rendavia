@@ -2,29 +2,24 @@
     <div class="content-page">
         <div class="flex mb-4"><btn size="small" variant="ghost" icon="arrow-left" data-event-click="showView('node')">This PC</btn></div>
         <div class="content-page-head">
-            <div class="content-page-head-text"><h1 class="page-title">Setup</h1><p class="page-subtitle">Image: {{ setupImage }}</p></div>
+            <div class="content-page-head-text"><h1 class="page-title">Setup</h1><p class="page-subtitle">Blender 5.3.1 with NoorRay 0.1.6</p></div>
             <div class="content-page-actions">
                 <btn variant="secondary" data-attrif-disabled="setupBusy" data-event-click="checkSetup()">Check again</btn>
-                <btn variant="secondary" data-attrif-disabled="setupBusy" data-event-click="pullImage()">Pull image</btn>
+                <btn variant="secondary" data-attrif-disabled="setupBusy" data-event-click="installBlender()">Install Blender</btn>
             </div>
         </div>
         <section class="content-section">
-            <div class="content-section-head"><h3 class="content-section-title">Checks</h3></div>
-            <card>
-                <div class="item-group">
-                    <div data-for="check : setup.checks" class="item small">
-                        <div class="item-text flex flex-col gap-2">
-                            <p class="item-title">{{ check.name }}</p>
-                            <p class="item-detail" data-if="check.passed">Ready</p>
-                            <p class="item-detail" data-if="!check.passed">{{ check.problem }}</p>
-                            <p class="item-detail" data-if="!check.passed && check.fix.size > 0">Run these commands, then check again:</p>
-                            <div data-if="!check.passed"><pre data-for="command : check.fix">{{ command }}</pre></div>
-                        </div>
-                    </div>
+            <div class="content-section-head"><h3 class="content-section-title">GPU</h3></div>
+            <gpu-picker/>
+            <div data-for="check : setup.checks">
+                <div class="alert danger" data-if="!check.passed">
+                    <p class="alert-title">{{ check.problem }}</p>
+                    <p data-if="check.fix.size > 0">Run these commands, then check again:</p>
+                    <pre data-for="command : check.fix">{{ command }}</pre>
                 </div>
-                <div class="flex items-center gap-2" data-if="setupBusy"><spinner/><span class="text-muted">{{ setupLine }}</span></div>
-                <div class="alert danger" data-if="setupError != ''"><p class="alert-title">{{ setupError }}</p></div>
-            </card>
+            </div>
+            <div class="alert danger" data-if="setupError != ''"><p class="alert-title">{{ setupError }}</p></div>
+            <div class="flex items-center gap-2" data-if="setupBusy"><spinner/><span class="text-muted">{{ setupLine }}</span></div>
         </section>
     </div>
 </div>

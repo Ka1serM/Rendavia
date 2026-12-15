@@ -4,10 +4,10 @@
 
 #include <doctest/doctest.h>
 
-#include "Hub/Database/Database.h"
-#include "Hub/Database/Migrations.h"
+#include "Server/Database/Database.h"
+#include "Server/Database/Migrations.h"
 
-using Rendavia::Hub::Database;
+using Rendavia::Server::Database;
 
 namespace {
 
@@ -22,7 +22,7 @@ std::filesystem::path freshFile() {
     const auto folder = std::filesystem::temp_directory_path() / "RendaviaDatabaseTest";
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
-    return folder / "hub.sqlite";
+    return folder / "db.sqlite";
 }
 
 }
@@ -35,7 +35,7 @@ TEST_CASE("open migrates a new file in WAL mode with foreign keys on") {
         CHECK_MESSAGE(opened, (opened ? "" : opened.error().message));
         if (!opened)
             return;
-        CHECK(pragmaInteger(database, "PRAGMA user_version") == static_cast<std::int64_t>(Rendavia::Hub::migrations().size()));
+        CHECK(pragmaInteger(database, "PRAGMA user_version") == static_cast<std::int64_t>(Rendavia::Server::migrations().size()));
         CHECK(pragmaInteger(database, "PRAGMA foreign_keys") == 1);
         auto mode = database.prepare("PRAGMA journal_mode");
         CHECK(mode);
@@ -47,7 +47,7 @@ TEST_CASE("open migrates a new file in WAL mode with foreign keys on") {
     }
     Database reopened;
     CHECK(reopened.open(path.string()));
-    CHECK(pragmaInteger(reopened, "PRAGMA user_version") == static_cast<std::int64_t>(Rendavia::Hub::migrations().size()));
+    CHECK(pragmaInteger(reopened, "PRAGMA user_version") == static_cast<std::int64_t>(Rendavia::Server::migrations().size()));
     CHECK(pragmaInteger(reopened, "SELECT count(*) FROM users") == 1);
     std::filesystem::remove_all(path.parent_path());
 }
@@ -78,8 +78,7 @@ TEST_CASE("statements bind, step and report failures") {
     CHECK_FALSE(insert->run());
     CHECK_FALSE(insert->bind(1, 2, 3, 4, 5, 6));
 
-    auto job = database.prepare(
-        "INSERT INTO jobs (owner, name, status, blend_path, image_digest, renderers, report, created) VALUES (?, 'j', 0, 'a.blend', 'd', 1, ?, 0)");
+    auto job = database.prepare("INSERT INTO jobs (owner, name, status, blend_path, renderers, report, created) VALUES (?, 'j', 0, 'a.blend', 1, ?, 0)");
     CHECK(job);
     if (!job)
         return;

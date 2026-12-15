@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "App/Node/BlobCache.h"
+#include "App/Node/Sandbox.h"
 #include "RmlKit/Core/StdGaps.h"
 #include "RmlKit/Rpc/BlobTransfer.h"
 #include "RmlKit/Rpc/Client.h"
@@ -21,6 +22,8 @@ namespace Rendavia::Node {
 struct RenderTaskOptions {
     std::uint32_t memoryMegabytes = 0;
     std::filesystem::path workFolder;
+    std::filesystem::path dataFolder;
+    Gpu gpu;
 };
 
 struct OutputFile {
@@ -34,7 +37,8 @@ struct RenderOutcome {
     std::string log;
 };
 
-std::optional<OutputFile> savedOutput(std::string_view containerPath, const std::filesystem::path& project, const std::filesystem::path& output,
+//! Blender reports a frame while it still runs, so the node uploads a contained copy of a file below the output or the project, never another path.
+std::optional<OutputFile> savedOutput(std::string_view savedPath, const std::filesystem::path& project, const std::filesystem::path& output,
                                       const std::filesystem::path& staging);
 
 class RenderTask final {
@@ -49,6 +53,9 @@ public:
     void start();
     void tick(std::chrono::steady_clock::time_point now);
     void cancel();
+    //! The server no longer gives this task to the node, so the node stops it and reports nothing.
+    void loseLease(RmlKit::Core::Error error);
+    std::int64_t getTaskId() const { return lease.taskId; }
 
 private:
     struct Run;
@@ -65,10 +72,10 @@ private:
     void queueUpload(OutputFile output);
     void pumpUploads();
     void uploaded(std::uint64_t id, RmlKit::Rpc::Result<void> result);
-    void waitForHub();
-    void heartbeatFailed(const RmlKit::Core::Error& error);
+    void waitForServer();
+    void frameNotReported(const RmlKit::Core::Error& error);
     void abort(RmlKit::Core::Error error);
-    void stopContainer();
+    void stopBlender();
     void finishIfDone();
     void report(RmlKit::Rpc::Result<void> result);
 
@@ -84,7 +91,6 @@ private:
     std::uint64_t nextUploadId = 1;
     std::optional<RmlKit::Core::Error> problem;
     std::string log;
-    std::chrono::steady_clock::time_point nextHeartbeat;
     std::int32_t sentFrame = 0;
     std::chrono::steady_clock::time_point retryAt;
     bool filling = false;

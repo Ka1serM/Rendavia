@@ -3,7 +3,6 @@ Description=Installs the rendavia-server that the deploy uploads
 
 [Path]
 PathChanged=/home/marcel/srv/web/apps/rendavia/server/rendavia-server
-PathChanged=/home/marcel/srv/web/apps/rendavia/server/image
 
 [Install]
 WantedBy=multi-user.target

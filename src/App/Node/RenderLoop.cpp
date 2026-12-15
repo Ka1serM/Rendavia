@@ -1,5 +1,6 @@
 #include "App/Node/RenderLoop.h"
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
@@ -17,7 +18,6 @@ using RmlKit::Rpc::Result;
 using RmlKit::UI::Dispatcher;
 
 constexpr auto tickInterval = std::chrono::seconds(1);
-constexpr auto idleInterval = std::chrono::seconds(10);
 
 std::filesystem::path workFolder(const NodeSettings& settings) {
     return settings.cacheFolder / "work";
@@ -33,8 +33,8 @@ RenderLoop::~RenderLoop() = default;
 
 void RenderLoop::start() {
     running = true;
-    nextRequest = {};
-    if (!task && !inspection && !cleaning) {
+    wanted = true;
+    if (!task && !cleaning) {
         cleaning = true;
         Dispatcher::run([weak = std::weak_ptr(self), folder = workFolder(settings)](std::stop_token) {
             std::error_code error;
@@ -42,8 +42,10 @@ void RenderLoop::start() {
             if (error)
                 std::fprintf(stderr, "Old workspaces stay in %s: %s\n", folder.string().c_str(), error.message().c_str());
             Dispatcher::postUi([weak] {
-                if (const auto loop = weak.lock())
+                if (const auto loop = weak.lock()) {
                     (*loop)->cleaning = false;
+                    (*loop)->requestTask();
+                }
             });
         });
     }
@@ -67,51 +69,36 @@ void RenderLoop::stop() {
     running = false;
     if (task)
         task->cancel();
-    if (inspection)
-        inspection->cancel();
+}
+
+void RenderLoop::tasksChanged(const std::vector<std::int64_t>& held) {
+    if (!task) {
+        wantTask();
+        return;
+    }
+    if (std::ranges::find(held, task->getTaskId()) == held.end())
+        task->loseLease({"lease-lost", "The server gave the task to another node or stopped its job."});
+}
+
+void RenderLoop::setGpu(std::optional<Gpu> gpu) {
+    settings.gpu = std::move(gpu);
+    requestTask();
 }
 
 void RenderLoop::tick() {
-    const auto now = std::chrono::steady_clock::now();
-    if (task) {
-        task->tick(now);
-        return;
-    }
-    if (inspection) {
-        inspection->tick(now);
-        return;
-    }
-    if (running && !requesting && !cleaning && now >= nextRequest)
-        requestInspection();
+    if (task)
+        task->tick(std::chrono::steady_clock::now());
 }
 
-//! An inspection comes before a render task, because a job cannot be offered before a node inspected it.
-void RenderLoop::requestInspection() {
-    requesting = true;
-    client.call<Rendavia::nextInspection>({}, [weak = std::weak_ptr(self)](Result<std::optional<Inspection>> granted) {
-        if (const auto loop = weak.lock())
-            (*loop)->receivedInspection(std::move(granted));
-    });
-}
-
-void RenderLoop::receivedInspection(Result<std::optional<Inspection>> granted) {
-    if (!granted || !*granted || !running) {
-        if (!granted)
-            std::fprintf(stderr, "No inspection: %s\n", granted.error().message.c_str());
-        requestTask();
-        return;
-    }
-    requesting = false;
-    inspection = std::make_unique<InspectTask>(client, cache, std::move(**granted), settings.memoryMegabytes, workFolder(settings), [weak = std::weak_ptr(self)] {
-        Dispatcher::postUi([weak] {
-            if (const auto loop = weak.lock())
-                (*loop)->taskEnded();
-        });
-    });
-    inspection->start();
+void RenderLoop::wantTask() {
+    wanted = true;
+    requestTask();
 }
 
 void RenderLoop::requestTask() {
+    if (!running || !wanted || task || requesting || cleaning || !settings.gpu)
+        return;
+    wanted = false;
     requesting = true;
     client.call<Rendavia::nextTask>({}, [weak = std::weak_ptr(self)](Result<std::optional<Lease>> lease) {
         if (const auto loop = weak.lock())
@@ -121,14 +108,24 @@ void RenderLoop::requestTask() {
 
 void RenderLoop::received(Result<std::optional<Lease>> lease) {
     requesting = false;
-    nextRequest = std::chrono::steady_clock::now() + idleInterval;
     if (!lease) {
         std::fprintf(stderr, "No task: %s\n", lease.error().message.c_str());
         return;
     }
-    if (!*lease)
+    if (!*lease) {
+        requestTask();
         return;
-    task = std::make_unique<RenderTask>(client, cache, std::move(**lease), RenderTaskOptions{settings.memoryMegabytes, workFolder(settings)},
+    }
+    if (!settings.gpu) {
+        client.call<Rendavia::failTask>({(*lease)->taskId, "The setup of this PC failed while the server gave it the task."},
+                                        [](Result<RmlKit::Rpc::Done> done) {
+                                            if (!done)
+                                                std::fprintf(stderr, "The task does not go back: %s\n", done.error().message.c_str());
+                                        });
+        return;
+    }
+    task = std::make_unique<RenderTask>(client, cache, std::move(**lease),
+                                        RenderTaskOptions{settings.memoryMegabytes, workFolder(settings), settings.dataFolder, *settings.gpu},
                                         [weak = std::weak_ptr(self)] {
                                             Dispatcher::postUi([weak] {
                                                 if (const auto loop = weak.lock())
@@ -142,8 +139,7 @@ void RenderLoop::received(Result<std::optional<Lease>> lease) {
 
 void RenderLoop::taskEnded() {
     task.reset();
-    inspection.reset();
-    nextRequest = {};
+    wantTask();
 }
 
 }

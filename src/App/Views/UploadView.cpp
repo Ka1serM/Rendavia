@@ -100,10 +100,9 @@ Result<std::vector<FileEntry>> hashFiles(const std::span<const LinkedFile> items
 
 }
 
-
 UploadView::UploadView(const RmlKit::UI::Scope scope, SDL_Window* window, Created created)
-    : window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), title(scope, "uploadTitle"),
-      text(scope, "uploadText"), progress(scope, "uploadProgress"), error(scope, "uploadError"), missingFiles(scope, "missingFiles") {
+    : window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), title(scope, "uploadTitle"), text(scope, "uploadText"),
+      progress(scope, "uploadProgress"), error(scope, "uploadError"), missingFiles(scope, "missingFiles") {
     RmlKit::UI::Model& model = scope.getModel();
     model.on("pickBlend", [this] {
         pickBlend();
@@ -111,8 +110,14 @@ UploadView::UploadView(const RmlKit::UI::Scope scope, SDL_Window* window, Create
     model.on("dropUpload", [this](Rml::Event& event) {
         open(RmlKit::Core::pathFromUtf8(event.GetParameter<Rml::String>("path", "").c_str()));
     });
+    model.on("addMissingFiles", [this](const std::int64_t id) {
+        fixJob(id);
+    });
     model.on("searchFolder", [this] {
         pickSearchFolder();
+    });
+    model.on("renderUploadAnyway", [this] {
+        renderAnyway();
     });
     model.on("resetUpload", [this] {
         reset();
@@ -186,6 +191,17 @@ void UploadView::pickBlend() {
     });
 }
 
+//! The app does not know the .blend folder of an older job, so it finds the files only in the folders that the user chooses.
+void UploadView::fixJob(const std::int64_t id) {
+    if (step() != UploadStep::Idle && step() != UploadStep::Missing)
+        return;
+    reset();
+    jobId = id;
+    step = UploadStep::Checking;
+    title = "Reading the check of the job";
+    fetchJob();
+}
+
 void UploadView::open(const std::filesystem::path& path) {
     if (step() != UploadStep::Idle)
         return;
@@ -226,7 +242,7 @@ void UploadView::hashed(Result<std::vector<FileEntry>> result) {
     files = std::move(*result);
     step = UploadStep::Uploading;
     title = "Uploading";
-    text = "Asking the hub which files it needs";
+    text = "Asking the server which files it needs";
     progress = 0.0f;
     std::vector<std::string> hashes = files | std::views::transform(&FileEntry::hash) | std::ranges::to<std::vector>();
     std::ranges::sort(hashes);
@@ -254,7 +270,7 @@ void UploadView::uploadMissing(const std::vector<std::string>& needed) {
     for (const std::string& hash : needed) {
         const auto found = fileOfHash.find(hash);
         if (found == fileOfHash.end()) {
-            failed(std::format("The hub asked for the unknown blob {}.", hash));
+            failed(std::format("The server asked for the unknown blob {}.", hash));
             return;
         }
         queue.push_back(found->second);
@@ -338,6 +354,20 @@ void UploadView::addFiles() {
     });
 }
 
+void UploadView::renderAnyway() {
+    if (step() != UploadStep::Missing)
+        return;
+    client.call<Rendavia::renderAnyway>({jobId}, [this, token = std::weak_ptr(alive)](Result<RmlKit::Rpc::Done> forced) {
+        if (token.expired())
+            return;
+        if (!forced) {
+            failed(forced.error().message);
+            return;
+        }
+        reset();
+    });
+}
+
 //! A node inspects the job and names the files that the scene uses but the job does not have.
 void UploadView::check() {
     for (const FileEntry& file : files)
@@ -346,7 +376,7 @@ void UploadView::check() {
     files.clear();
     step = UploadStep::Checking;
     title = "Checking the file";
-    text = "A render node looks for the files that the scene uses.";
+    text = "The server looks for the files that the scene uses.";
     fetchJob();
 }
 
@@ -389,7 +419,8 @@ void UploadView::searched(std::vector<LinkedFile> found) {
     }
     step = UploadStep::Missing;
     title = missing.size() == 1 ? "1 linked file is missing" : std::format("{} linked files are missing", missing.size());
-    text = "Choose a folder that holds them, or keep the job as it is.";
+    text = searchFolders.empty() ? "Choose a folder that holds them. The app looks in all its subfolders, and takes all frames of a sequence."
+                                 : "The chosen folders do not hold them. Choose another folder, or keep the job as it is.";
     missingFiles = missing | std::views::transform(&MissingPath::path) | std::views::take(maxShownMissing) | std::ranges::to<std::vector<Rml::String>>();
 }
 

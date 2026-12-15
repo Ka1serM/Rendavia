@@ -5,6 +5,9 @@
 #include <format>
 #include <ranges>
 
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/SystemInterface.h>
+
 #include "RmlKit/UI/Backend/Download.h"
 
 namespace Rendavia::App {
@@ -71,10 +74,11 @@ PcOfferRow toOfferRow(const NodeOffer& offer) {
 }
 
 JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window)
-    : router(router), client(scope.getClient()), window(window), jobs(scope, "jobs"), jobRows(scope, "jobRows",
-                                                                   [this] {
-                                                                       return jobs().data | std::views::transform(toRow) | std::ranges::to<std::vector>();
-                                                                   }),
+    : router(router), client(scope.getClient()), window(window), jobs(scope, "jobs"),
+      jobRows(scope, "jobRows",
+              [this] {
+                  return jobs().data | std::views::transform(toRow) | std::ranges::to<std::vector>();
+              }),
       selected(scope, "selectedJob"), detail(scope, "job",
                                              [this] {
                                                  return selected();
@@ -83,11 +87,12 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
               [this] {
                   return toRow(detail().data.summary);
               }),
-      cancelling(scope, "cancelling"), resubmitting(scope, "resubmitting"), linking(scope, "linking"), downloadError(scope, "downloadError"),
-      pcOffers(scope, "pcOffers"), pcOfferRows(scope, "pcOfferRows",
-                                               [this] {
-                                                   return pcOffers().data | std::views::transform(toOfferRow) | std::ranges::to<std::vector>();
-                                               }),
+      cancelling(scope, "cancelling"), resubmitting(scope, "resubmitting"), forcing(scope, "forcing"), linking(scope, "linking"),
+      downloadError(scope, "downloadError"), pcOffers(scope, "pcOffers"),
+      pcOfferRows(scope, "pcOfferRows",
+                  [this] {
+                      return pcOffers().data | std::views::transform(toOfferRow) | std::ranges::to<std::vector>();
+                  }),
       accepting(scope, "acceptingOffer"), declining(scope, "decliningOffer") {
     scope.getClient().on<nodeOffersChanged>([this](const std::vector<NodeOffer>& next) {
         pcOffers.update([&](std::vector<NodeOffer>& list) {
@@ -112,8 +117,16 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
             detail.refetch();
         });
     });
+    model.on("renderAnyway", [this](const std::int64_t id) {
+        forcing.run(id, [this] {
+            detail.refetch();
+        });
+    });
     model.on("retryJob", [this](const std::int64_t id) {
         resubmitting.run(id);
+    });
+    model.on("copyLog", [this] {
+        Rml::GetSystemInterface()->SetClipboardText(detail().data.log);
     });
     model.on("downloadOutput", [this](const Rml::String& file) {
         save(selected(), file, file.empty() ? std::format("{}.zip", detail().data.summary.name) : file.substr(file.find_last_of('/') + 1));

@@ -1,7 +1,5 @@
 #include "App/Node/SetupView.h"
 
-#include <algorithm>
-#include <ranges>
 #include <stop_token>
 #include <utility>
 
@@ -14,28 +12,29 @@ namespace {
 
 using RmlKit::UI::Dispatcher;
 
-//! Only a missing render image fails while Podman and the GPU pass, so the node pulls it on its own.
-bool onlyImageMissing(const SetupReport& checked) {
-    return !checked.ready && !checked.checks.empty() && checked.checks.back().name == "Render image" &&
-           std::ranges::all_of(checked.checks | std::views::take(checked.checks.size() - 1), &SetupCheck::passed);
+bool onlyBlenderMissing(const SetupReport& checked) {
+    return checked.checks.size() == 1 && checked.checks.front().name == blenderCheck && !checked.checks.front().passed;
 }
 
 }
 
-SetupView::SetupView(RmlKit::UI::Scope scope, Ready ready)
-    : ready(std::move(ready)), image{scope, "setupImage"}, report{scope, "setup"}, busy{scope, "setupBusy"}, line{scope, "setupLine"},
-      error{scope, "setupError"} {
+SetupView::SetupView(RmlKit::UI::Scope scope, const std::filesystem::path& dataFolder, Ready ready)
+    : ready(std::move(ready)), blender(dataFolder), checkFolder(dataFolder / "setup-check"), selectedGpu(scope, "nodeGpu", "node-gpu"), report{scope, "setup"},
+      busy{scope, "setupBusy"}, line{scope, "setupLine"}, error{scope, "setupError"} {
     RmlKit::UI::Model& model = scope.getModel();
     model.on("checkSetup", [this] {
         recheck(true);
     });
-    model.on("pullImage", [this] {
-        pull();
+    model.on("installBlender", [this] {
+        install();
+    });
+    model.on("selectGpu", [this](const Rml::String& location) {
+        selectedGpu = location;
+        recheck(false);
     });
 }
 
-void SetupView::check(std::string value) {
-    image = std::move(value);
+void SetupView::check() {
     recheck(true);
 }
 
@@ -45,18 +44,21 @@ void SetupView::showLine(std::string_view text) {
     });
 }
 
-void SetupView::recheck(const bool mayPull) {
-    if (busy())
+void SetupView::recheck(const bool mayInstall) {
+    if (busy()) {
+        checkAgain = true;
         return;
+    }
+    checkAgain = false;
     busy = true;
     error = "";
     line = "Checking the setup";
-    Dispatcher::run([this, mayPull, reference = image()](std::stop_token) {
-        Dispatcher::postUi([this, mayPull, checked = checkSetup(reference)]() mutable {
+    Dispatcher::run([this, mayInstall, selected = selectedGpu()](std::stop_token) {
+        Dispatcher::postUi([this, mayInstall, checked = checkSetup(blender, checkFolder, selected)]() mutable {
             busy = false;
-            if (mayPull && onlyImageMissing(checked)) {
+            if (mayInstall && onlyBlenderMissing(checked)) {
                 report = std::move(checked);
-                pull();
+                install();
                 return;
             }
             finish(std::move(checked));
@@ -65,25 +67,33 @@ void SetupView::recheck(const bool mayPull) {
 }
 
 void SetupView::finish(SetupReport checked) {
-    const bool passed = checked.ready;
+    if (checkAgain) {
+        checkAgain = false;
+        report = std::move(checked);
+        recheck(false);
+        return;
+    }
+    std::optional<Gpu> gpu = renderingGpu(checked);
     report = std::move(checked);
-    ready(passed);
+    ready(std::move(gpu));
 }
 
-void SetupView::pull() {
+void SetupView::install() {
     if (busy())
         return;
     busy = true;
     error = "";
-    line = "Pulling the render image";
-    Dispatcher::run([this, reference = image()](std::stop_token) {
-        auto pulled = pullImage(reference, [this](Shared::OutputStream, std::string_view text) {
-            showLine(text);
-        });
-        Dispatcher::postUi([this, pulled = std::move(pulled)] {
+    line = "Installing Blender";
+    Dispatcher::run([this](std::stop_token stop) {
+        auto installed = blender.install(
+            [this](std::string_view text) {
+                showLine(text);
+            },
+            stop);
+        Dispatcher::postUi([this, installed = std::move(installed)] {
             busy = false;
-            if (!pulled) {
-                error = pulled.error().message;
+            if (!installed) {
+                error = installed.error().message;
                 finish(report());
                 return;
             }

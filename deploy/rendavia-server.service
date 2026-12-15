@@ -9,12 +9,11 @@ BindsTo=mnt-data.mount
 User=rendavia
 Group=rendavia
 EnvironmentFile=/etc/rendavia/rendavia-server.env
-EnvironmentFile=/var/lib/rendavia/image.env
 ExecStart=/opt/rendavia/rendavia-server
 WorkingDirectory=/var/lib/rendavia
 Restart=on-failure
 RestartSec=2
-#! The server runs no containers; the nodes inspect and render the jobs.
+#! The server runs no Blender; the nodes render the jobs.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

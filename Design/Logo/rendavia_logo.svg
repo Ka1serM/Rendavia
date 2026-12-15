@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <rect id="tile-shape" width="56" height="56" x="4" y="4" rx="13"/>
+    <linearGradient id="tile" x1="0" x2="0" y1="60" y2="4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f1efeb"/><stop offset="1" stop-color="#fdfcfc"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" x2="0" y1="4" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".45"/>
+      <stop offset=".8" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".6"/>
+    </linearGradient>
+    <clipPath id="clip-tile"><use href="#tile-shape" xlink:href="#tile-shape"/></clipPath>
+    <path id="r" fill-rule="evenodd" d="M15.2 52C15.13 51.9 15.13 51.8 15.13 51.68C15.2 50.12 15.4 48.55 15.54 46.99C15.82 43.83 16.09 40.67 16.37 37.51C16.81 32.5 17.25 27.49 17.69 22.48C17.82 20.89 17.96 19.29 18.1 17.7C18.18 16.87 18.2 16.01 18.34 15.19C18.41 14.74 18.58 14.3 18.81 13.9C19.33 12.99 20.2 12.31 21.2 12C22.18 11.71 23.48 11.84 24.51 11.84C25.64 11.84 26.77 11.84 27.9 11.84C29.12 11.84 30.34 11.84 31.56 11.84C33.4 11.84 35.19 11.85 36.99 12.28C44.15 14.01 48.52 20.78 46.25 27.97C45.48 30.39 43.98 32.59 42.09 34.29C41.55 34.77 40.73 35.28 40.3 35.83C40 36.22 39.89 36.69 40.04 37.16C40.26 37.84 41.86 40.14 42.35 40.91C44.05 43.54 45.74 46.17 47.43 48.81C47.71 49.23 48.76 50.73 48.86 51.09C48.88 51.19 48.82 51.29 48.75 51.35C48.52 51.52 47.27 51.55 46.94 51.57C45.67 51.64 43.75 51.77 42.54 51.49C40.88 51.11 39.32 50.01 38.28 48.68C37.56 47.76 36.95 46.65 36.31 45.66C35.4 44.25 34.49 42.84 33.59 41.42C32.98 40.47 32.44 39.43 31.37 38.94C30.25 38.42 28.99 38.56 27.79 38.56C26.97 38.56 25.54 38.46 24.79 38.62C24.3 38.73 23.87 39.05 23.67 39.52C23.4 40.14 23.42 40.9 23.36 41.56C23.24 42.98 23.12 44.39 22.99 45.81C22.91 46.7 22.92 47.82 22.64 48.66C22.37 49.47 21.85 50.21 21.17 50.74C20.43 51.32 19.54 51.48 18.64 51.67C18.05 51.79 15.99 52.21 15.5 52.16C15.37 52.14 15.27 52.1 15.2 52ZM23.49 28.28C22.88 26.78 22.85 25.14 23.35 23.61C25.21 17.92 33.09 15.73 37.95 18.85C39.19 19.64 40.19 20.76 40.76 22.12C41.36 23.54 41.4 25.14 40.96 26.61C39.2 32.52 30.93 34.78 26.03 31.37C24.92 30.6 24.01 29.53 23.49 28.28Z"/>
+    <path id="dot" d="M27.31 27.82C30.26 31.66 37.88 29.74 38.22 24.89C38.29 23.87 37.97 22.89 37.36 22.08C34.48 18.25 26.79 20.13 26.45 25.01C26.38 26.02 26.69 27.02 27.31 27.82Z"/>
+    <linearGradient id="orange" x1="0" x2="0" y1="52.16" y2="11.84" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f36f1a"/><stop offset="1" stop-color="#faae20"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" x2="0" y1="29.87" y2="20.03" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c9af5"/><stop offset="1" stop-color="#20c2fa"/>
+    </linearGradient>
+    <linearGradient id="glyph-rim" x1="0" x2="0" y1="11.84" y2="52.16" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".8"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset=".8" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="dot-rim" x1="0" x2="0" y1="20.03" y2="29.87" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".8"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".2"/>
+    </linearGradient>
+    <clipPath id="clip-r"><use href="#r" xlink:href="#r" clip-rule="evenodd"/></clipPath>
+    <clipPath id="clip-dot"><use href="#dot" xlink:href="#dot"/></clipPath>
+  </defs>
+  <g transform="translate(0 1)" fill="#000" stroke="#000" stroke-linejoin="round"><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="0.5" opacity="0.02"/><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="1.5" opacity="0.02"/><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="2.5" opacity="0.02"/><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="3.5" opacity="0.02"/><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="4.5" opacity="0.02"/><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="5.5" opacity="0.02"/><use href="#tile-shape" xlink:href="#tile-shape" stroke-width="6.5" opacity="0.02"/></g>
+  <use href="#tile-shape" xlink:href="#tile-shape" fill="url(#tile)"/>
+  <g clip-path="url(#clip-tile)" fill="none">
+    <use href="#tile-shape" xlink:href="#tile-shape" stroke="#000" stroke-opacity=".05" stroke-width="1"/>
+    <use href="#tile-shape" xlink:href="#tile-shape" stroke="url(#rim)" stroke-width="1.5" opacity=".8"/>
+  </g>
+  <g transform="translate(0 1.1)" fill="#5a2a00" stroke="#5a2a00" stroke-linejoin="round"><use href="#r" xlink:href="#r" stroke-width="0.22" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="0.66" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="1.1" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="1.54" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="1.98" opacity="0.04"/></g>
+  <use href="#r" xlink:href="#r" fill="url(#orange)"/>
+  <g clip-path="url(#clip-r)"><use href="#r" xlink:href="#r" fill="none" stroke="url(#glyph-rim)" stroke-width="1.1" opacity=".5"/></g>
+  <g transform="translate(0 0.8)" fill="#003a66" stroke="#003a66" stroke-linejoin="round"><use href="#dot" xlink:href="#dot" stroke-width="0.23" opacity="0.05"/><use href="#dot" xlink:href="#dot" stroke-width="0.68" opacity="0.05"/><use href="#dot" xlink:href="#dot" stroke-width="1.12" opacity="0.05"/><use href="#dot" xlink:href="#dot" stroke-width="1.57" opacity="0.05"/></g>
+  <use href="#dot" xlink:href="#dot" fill="url(#blue)"/>
+  <g clip-path="url(#clip-dot)"><use href="#dot" xlink:href="#dot" fill="none" stroke="url(#dot-rim)" stroke-width="1" opacity=".5"/></g>
+</svg>

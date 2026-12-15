@@ -1,0 +1,10 @@
+<card>
+    <p class="text-muted text-sm">Blender renders only on the GPU that you select. The other GPUs of this PC stay free for you. A render that runs keeps its GPU.</p>
+    <p class="text-muted text-sm" data-if="setup.gpus.size == 0 && !setupBusy">The setup lists the GPUs of this PC after it installs Blender.</p>
+    <div class="item-group" data-if="setup.gpus.size > 0">
+        <div data-for="gpu : setup.gpus" class="item small">
+            <div class="item-text"><p class="item-title">{{ gpu.name }}</p><p class="item-detail"><span data-if="gpu.memoryBytes > 0">{{ gpu.memoryBytes / 1073741824 | format(0) }} GB, </span>PCI {{ gpu.location }}</p></div>
+            <span class="toggle gpu-toggle" data-event-click="selectGpu(gpu.location)"><input type="checkbox" data-attrif-checked="gpu.location == nodeGpu || (nodeGpu == '' && gpu.location == setup.gpu)"/><span class="toggle-knob"></span></span>
+        </div>
+    </div>
+</card>

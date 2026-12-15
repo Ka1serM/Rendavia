@@ -1,5 +1,5 @@
 [Unit]
-Description=Installs the uploaded rendavia-server and its render image and restarts the server
+Description=Installs the uploaded rendavia-server and restarts the server
 
 [Service]
 Type=oneshot

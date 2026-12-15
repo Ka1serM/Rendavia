@@ -1,0 +1,20 @@
+<card class="${class}">
+<div class="flex items-center gap-4 phone-wrap">
+<div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-monitor.svg"/></div>
+<div class="flex-1 min-w-0">
+<p class="font-medium">Render for your friends</p>
+<p class="text-muted text-sm">Lend this GPU to your friends. Renders run in a sealed container without network.</p>
+</div>
+<div class="flex items-center gap-4 phone-full">
+${?settings <btn size="small" icon="settings" data-event-click="showView('node')">Settings</btn>}
+<label class="toggle"><input type="checkbox" data-attrif-checked="renderHere" data-attrif-disabled="registeringNode.pending" data-event-change="setRenderHere(ev.checked)"/><span class="toggle-knob"></span></label>
+</div>
+</div>
+<p class="text-muted text-sm" data-if="renderHere && !nodeOnline">{{ nodeStatus }}</p>
+<div class="alert danger" data-if="registeringNode.error != '' || nodeError != ''"><p class="alert-title">{{ registeringNode.error }}{{ nodeError }}</p></div>
+<div class="alert" data-if="renderHere && !setupBusy && setup.checks.size > 0 && !setup.ready">
+<p class="alert-title">This PC gets no jobs until its setup passes.</p>
+<btn size="small" icon="settings" data-event-click="showView('node-setup')">Open setup</btn>
+</div>
+<div class="flex items-center gap-2" data-if="renderHere && setupBusy"><spinner/><span class="text-muted text-sm">{{ setupLine }}</span></div>
+</card>

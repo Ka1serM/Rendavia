@@ -54,9 +54,39 @@ std::string join(const std::span<const std::string> names) {
     return joined;
 }
 
+//! The first and the count of the digits of the last number of a name, when it has three or more, as the frame number of a sequence.
+std::optional<std::pair<std::size_t, std::size_t>> frameDigits(const std::string_view name) {
+    const std::size_t last = name.find_last_of("0123456789");
+    if (last == std::string_view::npos)
+        return std::nullopt;
+    std::size_t first = last;
+    while (first > 0 && std::isdigit(static_cast<unsigned char>(name[first - 1])))
+        --first;
+    if (last - first + 1 < minFrameDigits)
+        return std::nullopt;
+    return std::pair{first, last - first + 1};
+}
+
+//! The name with its frame number made into #, so all frames of a sequence share it.
+std::optional<std::string> frameKey(const std::string_view name) {
+    const auto digits = frameDigits(name);
+    if (!digits)
+        return std::nullopt;
+    std::string key(name);
+    key.replace(digits->first, digits->second, digits->second, '#');
+    return key;
+}
+
+struct Candidate {
+    std::string folder;
+    fs::path local;
+};
+
 class Index {
 public:
     void add(const fs::path& folder, const std::function<bool()>& cancelled) {
+        if (folder.empty())
+            return;
         std::error_code error;
         fs::recursive_directory_iterator walk(folder, fs::directory_options::skip_permission_denied, error);
         for (; !error && walk != fs::recursive_directory_iterator() && count < maxSearchedFiles; walk.increment(error)) {
@@ -71,43 +101,58 @@ public:
             }
             if (!walk->is_regular_file(typeError))
                 continue;
-            byName[lower(name)].emplace_back(lower(generic(walk->path())), walk->path());
+            const std::string key = lower(name);
+            Candidate candidate{.folder = lower(generic(walk->path().parent_path())), .local = walk->path()};
+            if (const auto frames = frameKey(key))
+                byFrames[*frames].push_back(candidate);
+            byName[key].push_back(std::move(candidate));
             ++count;
         }
     }
 
-    //! Like paths.py of the render image: the longest end of the path that names exactly one file wins, and two files name none.
+    //! Like paths.py: the longest path end that names exactly one file wins, and a missing frame of a sequence is found by the frames beside it.
     std::optional<fs::path> find(const std::string_view path) const {
-        std::vector<std::string> names = parts(lower(path));
+        const std::vector<std::string> names = parts(lower(path));
         if (names.empty())
             return std::nullopt;
-        const auto candidates = byName.find(names.back());
-        if (candidates == byName.end())
-            return std::nullopt;
-        for (std::size_t start = 0; start < names.size(); ++start) {
-            const std::string tail = join(std::span(names).subspan(start));
-            const fs::path* found = nullptr;
-            std::size_t matches = 0;
-            for (const auto& [full, local] : candidates->second)
-                if (full == tail || full.ends_with("/" + tail)) {
-                    found = &local;
-                    ++matches;
-                }
-            if (matches == 1)
-                return *found;
-            if (matches > 1)
-                return std::nullopt;
-        }
+        const std::span<const std::string> folders(names.data(), names.size() - 1);
+        if (const auto named = byName.find(names.back()); named != byName.end())
+            return pick(named->second, folders);
+        if (const auto key = frameKey(names.back()))
+            if (const auto frames = byFrames.find(*key); frames != byFrames.end())
+                return pick(frames->second, folders);
         return std::nullopt;
     }
 
 private:
-    std::unordered_map<std::string, std::vector<std::pair<std::string, fs::path>>> byName;
+    //! The longest end of the folders that holds the candidates of one folder wins, and gives the first of them by name.
+    static std::optional<fs::path> pick(const std::vector<Candidate>& candidates, const std::span<const std::string> folders) {
+        for (std::size_t start = 0; start <= folders.size(); ++start) {
+            const std::string tail = join(folders.subspan(start));
+            const Candidate* found = nullptr;
+            for (const Candidate& candidate : candidates) {
+                if (!tail.empty() && candidate.folder != tail && !candidate.folder.ends_with("/" + tail))
+                    continue;
+                if (found && found->folder != candidate.folder)
+                    return std::nullopt;
+                if (!found || candidate.local < found->local)
+                    found = &candidate;
+            }
+            if (found)
+                return found->local;
+        }
+        return std::nullopt;
+    }
+
+    std::unordered_map<std::string, std::vector<Candidate>> byName;
+    std::unordered_map<std::string, std::vector<Candidate>> byFrames;
     std::size_t count = 0;
 };
 
 //! The inspection shows a path inside the project relative to it, and a relative path above the project under /job/.
 fs::path placeOf(const MissingPath& missing, const fs::path& blendFolder) {
+    if (blendFolder.empty() && !missing.absolute)
+        return {};
     if (!missing.outsideProject)
         return blendFolder / RmlKit::Core::pathFromUtf8(missing.path.c_str());
     if (!missing.absolute && missing.path.starts_with(containerRoot))
@@ -115,7 +160,7 @@ fs::path placeOf(const MissingPath& missing, const fs::path& blendFolder) {
     return RmlKit::Core::pathFromUtf8(missing.path.c_str());
 }
 
-//! A file outside the project goes under linked/, where paths.py of the render image finds it by the end of its path.
+//! A file outside the project goes under linked/, where paths.py finds it before a render by the end of its path.
 std::string projectPath(const MissingPath& missing) {
     if (!missing.outsideProject)
         return join(parts(missing.path));
@@ -134,17 +179,12 @@ bool isRegularFile(const fs::path& path) {
 //! A frame sequence names one frame, so a file whose name ends in a number of three or more digits brings the frames beside it.
 void addFrames(const LinkedFile& file, std::unordered_set<std::string>& used, std::vector<LinkedFile>& found) {
     const std::string name = RmlKit::Core::utf8(file.local.filename());
-    const std::size_t last = name.find_last_of("0123456789");
-    if (last == std::string::npos)
+    const auto frame = frameDigits(name);
+    if (!frame)
         return;
-    std::size_t first = last;
-    while (first > 0 && std::isdigit(static_cast<unsigned char>(name[first - 1])))
-        --first;
-    const std::size_t digits = last - first + 1;
-    if (digits < minFrameDigits)
-        return;
+    const auto [first, digits] = *frame;
     const std::string_view prefix = std::string_view(name).substr(0, first);
-    const std::string_view suffix = std::string_view(name).substr(last + 1);
+    const std::string_view suffix = std::string_view(name).substr(first + digits);
     const std::size_t slash = file.path.rfind('/');
     const std::string folder = slash == std::string::npos ? std::string{} : file.path.substr(0, slash + 1);
     std::error_code error;
@@ -189,6 +229,13 @@ std::vector<LinkedFile> findLinkedFiles(const std::vector<MissingPath>& missing,
             if (!hit)
                 continue;
             local = *hit;
+            //! Another frame of a sequence keeps its own name in the folder of the missed frame.
+            const std::string name = RmlKit::Core::utf8(local.filename());
+            const std::size_t slash = path.rfind('/');
+            if (lower(name) != lower(std::string_view(path).substr(slash + 1)))
+                path = path.substr(0, slash + 1) + name;
+            if (used.contains(path))
+                continue;
         }
         used.insert(path);
         found.push_back({.local = std::move(local), .path = std::move(path)});

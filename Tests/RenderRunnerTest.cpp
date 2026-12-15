@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "App/Node/BlenderInstall.h"
 #include "App/Node/BlobCache.h"
 #include "App/Node/Progress.h"
 #include "App/Node/Workspace.h"
@@ -41,7 +42,6 @@ public:
 TEST_CASE("progress markers are found inside timestamped Blender lines") {
     const ProgressLine sample = parseProgressLine("00:02.478  render | Fra: 7 | Mem: 120M | Scene, ViewLayer | Sample 4/16");
     CHECK(sample.frame == 7);
-    CHECK(sample.sampleFraction.value_or(-1.0f) == doctest::Approx(0.25));
     CHECK(!sample.saved);
 
     const ProgressLine saved = parseProgressLine("00:02.611  render | Saved: '/job/out/shot_0007.png'");
@@ -50,12 +50,23 @@ TEST_CASE("progress markers are found inside timestamped Blender lines") {
 
     const ProgressLine compact = parseProgressLine("Fra:12 Mem:10.00M | Time:00:01.00 | Sample 16/16");
     CHECK(compact.frame == 12);
-    CHECK(compact.sampleFraction.value_or(-1.0f) == doctest::Approx(1.0));
 
-    const ProgressLine other = parseProgressLine("00:00.010  Read blend: '/job/project/scene.blend' | Sample 9/0");
+    const ProgressLine other = parseProgressLine("00:00.010  Read blend: '/job/project/scene.blend'");
     CHECK(!other.frame);
-    CHECK(!other.sampleFraction);
     CHECK(!other.saved);
+}
+
+TEST_CASE("the device line of Blender gives the device, the number, the memory, the PCI location and the name of a GPU") {
+    const auto nvidia = parseDeviceLine("Rendavia device: OPTIX 1 25314721792 0000:28:00 NVIDIA GeForce RTX 3090");
+    CHECK(nvidia == Gpu{.location = "0000:28:00", .name = "NVIDIA GeForce RTX 3090", .device = Device::Optix, .index = 1, .memoryBytes = 25314721792});
+    const auto amd = parseDeviceLine("Rendavia device: HIP 0 8573157376 0000:27:00 AMD Radeon RX 5700 XT");
+    CHECK(amd == Gpu{.location = "0000:27:00", .name = "AMD Radeon RX 5700 XT", .device = Device::Hip, .index = 0, .memoryBytes = 8573157376});
+    CHECK(parseDeviceLine("Rendavia device: CUDA 2 4294967296 0000:29:00 NVIDIA GeForce GTX 980")->device == Device::Cuda);
+    CHECK_FALSE(parseDeviceLine("Rendavia device: METAL 0 25314721792 0000:28:00 NVIDIA GeForce RTX 3090"));
+    CHECK_FALSE(parseDeviceLine("Rendavia device: OPTIX x 25314721792 0000:28:00 NVIDIA GeForce RTX 3090"));
+    CHECK_FALSE(parseDeviceLine("Rendavia device: OPTIX 0 25314721792 0000:28:00"));
+    CHECK_FALSE(parseDeviceLine("Rendavia device: 0 25314721792 0000:28:00 NVIDIA GeForce RTX 3090"));
+    CHECK_FALSE(parseDeviceLine("Fra:1 Mem:12M"));
 }
 
 TEST_CASE("workspace copies blobs and finds new and changed files") {

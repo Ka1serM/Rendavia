@@ -17,7 +17,7 @@
             </div>
             <p class="text-muted mb-4" data-if="currentJob.status == 'Failed' || currentJob.status == 'Cancelled'">Retry renders the frames that are not done again. The done frames stay.</p>
             <p class="text-muted mb-4" data-if="currentJob.status == 'Waiting'">The job waits until a render node accepts it. The owner of a node accepts it in the Rendavia app on that PC.</p>
-            <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != '' || resubmitting.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}{{ resubmitting.error }}</p></div>
+            <div class="alert danger mb-4" data-if="linking.error != '' || downloadError != '' || cancelling.error != '' || resubmitting.error != '' || forcing.error != ''"><p class="alert-title">{{ linking.error }}{{ downloadError }}{{ cancelling.error }}{{ resubmitting.error }}{{ forcing.error }}</p></div>
             <section class="content-section">
                 <div class="content-section-head"><h3 class="content-section-title">Progress</h3><span class="text-muted text-sm">{{ currentJob.frames }} frames</span></div>
                 <progress class="w-full" data-attr-value="currentJob.progress"/>
@@ -32,12 +32,16 @@
                 </card>
             </section>
             <section class="content-section" data-if="job.data.report.missing.size > 0">
-                <div class="content-section-head"><h3 class="content-section-title">Missing files</h3></div>
+                <div class="content-section-head">
+                    <h3 class="content-section-title">Missing files</h3>
+                    <btn size="small" variant="primary" icon="folder" data-if="currentJob.status == 'Needs a fix'" data-attrif-disabled="uploadStep != 0 && uploadStep != 6" data-event-click="addMissingFiles(currentJob.id); showJobs()">Add files</btn>
+                    <btn size="small" variant="secondary" icon="zap" data-if="currentJob.status == 'Needs a fix'" data-attrif-disabled="forcing.pending" data-event-click="renderAnyway(currentJob.id)">Render anyway</btn>
+                </div>
                 <card class="gap-2"><p data-for="missing : job.data.report.missing" class="truncate">{{ missing.path }}</p></card>
             </section>
             <section class="content-section" data-if="job.data.outputs.size > 0">
                 <div class="content-section-head"><h3 class="content-section-title">Output</h3></div>
-                <div class="item-group">
+                <div class="item-group panel">
                     <div data-for="file : job.data.outputs" class="item small">
                         <div class="item-text"><p class="item-title truncate">{{ file }}</p></div>
                         <btn size="small" variant="ghost" icon="download" data-attrif-disabled="linking.pending" data-event-click="downloadOutput(file)">Download</btn>
@@ -45,8 +49,11 @@
                 </div>
             </section>
             <section class="content-section" data-if="job.data.log != ''">
-                <div class="content-section-head"><h3 class="content-section-title">Log</h3></div>
-                <card><p class="text-sm whitespace-pre">{{ job.data.log }}</p></card>
+                <div class="content-section-head">
+                    <h3 class="content-section-title">Log</h3>
+                    <btn size="small" variant="ghost" icon="copy" data-event-click="copyLog()">Copy</btn>
+                </div>
+                <card class="max-h-60 overflow-y-auto"><p class="text-sm whitespace-pre">{{ job.data.log }}</p></card>
             </section>
         </div>
     </div>

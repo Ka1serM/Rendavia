@@ -1,11 +1,11 @@
-#include <doctest/doctest.h>
-
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#include <doctest/doctest.h>
 
 #include "App/Views/LinkedFiles.h"
 
@@ -75,4 +75,24 @@ TEST_CASE("a frame of a sequence brings the other frames beside it") {
     touch(project / "tex" / "wood_3.png");
     const auto found = findLinkedFiles({{.path = "cache/smoke_0002.vdb"}, {.path = "tex/wood_2.png"}}, project, {}, {}, never);
     CHECK(paths(found) == std::vector<std::string>{"cache/smoke_0001.vdb", "cache/smoke_0002.vdb", "cache/smoke_0003.vdb", "tex/wood_2.png"});
+}
+
+TEST_CASE("a job that needs a fix finds a sequence in a chosen folder, also when the named frame is not there") {
+    Folder folder;
+    const std::filesystem::path chosen = folder.root / "Renders";
+    for (const char* name : {"frame_0005.png", "frame_0006.png", "frame_0007.png"})
+        touch(chosen / "seq" / name);
+    for (const char* name : {"dust_0001.png", "dust_0002.png"}) {
+        touch(chosen / "a" / "dust" / name);
+        touch(chosen / "b" / "dust" / name);
+    }
+    touch(chosen / "clouds" / "sky_001.png");
+    const std::vector<MissingPath> missing{
+        {.path = "seq/frame_0001.png"},
+        {.path = "/job/clouds/sky_001.png", .outsideProject = true},
+        {.path = "dust/dust_0009.png"},
+    };
+    const std::vector<std::filesystem::path> search{chosen};
+    const auto found = findLinkedFiles(missing, {}, search, {"seq/frame_0006.png"}, never);
+    CHECK(paths(found) == std::vector<std::string>{"linked/clouds/sky_001.png", "seq/frame_0005.png", "seq/frame_0007.png"});
 }

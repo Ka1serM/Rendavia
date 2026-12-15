@@ -1,59 +1,39 @@
 <rml>
 <head>
     <title>Rendavia</title>
-    <link type="text/rcss" href="../RmlKit/Styles/window.rcss"/>
-    <link type="text/rcss" href="../RmlKit/Styles/window-buttons.rcss"/>
     <link type="text/rcss" href="../Styles/rendavia.rcss"/>
-    <link type="text/rcss" href="../Platform/WindowButtons/style.rcss"/>
-    <link type="text/template" href="../RmlKit/Templates/window-buttons-start.rml"/>
-    <link type="text/template" href="../RmlKit/Templates/window-buttons-end.rml"/>
 </head>
 <body id="main" data-model="app">
-    <header class="title-bar">
-        <div class="window-drag-region"></div>
-        <template src="rmlkit-window-buttons-start"/>
-        <div class="title-left"><button class="icon-button side-nav-menu-button" tooltip="Pages" data-if="session.loggedIn" data-event-click="toggleDrawer()"><icon name="menu"/></button><span class="title-card">{{ productName }}</span></div>
-        <div class="title-right"><btn class="title-download phone-hide" size="small" variant="secondary" icon="download" data-if="appDownload != ''" data-event-click="downloadApp()">Download app</btn><template src="rmlkit-window-buttons-end"/></div>
-    </header>
-    <div class="content flex flex-col items-center justify-center p-6" data-if="updateRequired">
-        <card title="Update required" description="This version of Rendavia is too old for the hub. Download the new version to continue." class="form-card flex flex-col gap-4">
+    <title-bar drawer="session.loggedIn">
+        <svg class="brand-mark" slot="start" src="../../assets/logo.svg"/>
+        <span class="title-card" slot="start">{{ productName }}</span>
+        <btn class="phone-hide" size="small" variant="secondary" icon="download" data-if="appDownload != ''" data-event-click="downloadApp()">Download app</btn>
+        <button class="icon-button scheme-button" data-attr-tooltip="'Theme: ' + colorScheme" data-event-click="nextColorScheme()"><icon class="scheme-icon" data-class-on="colorScheme == 'system'" name="monitor"/><icon class="scheme-icon sun" data-class-on="colorScheme == 'light'" name="sun"/><icon class="scheme-icon" data-class-on="colorScheme == 'dark'" name="moon"/></button>
+    </title-bar>
+    <div class="content flex flex-col items-center justify-center gap-6 p-6" data-if="updateRequired">
+        <svg class="brand-logo" src="../../assets/logo.svg"/>
+        <card title="Update required" description="This version of Rendavia is too old for the server. Download the new version to continue." class="w-90 max-w-full flex flex-col gap-4">
             <btn variant="primary" icon="download" data-event-click="openDownloadPage()">Download Rendavia</btn>
             <p class="text-muted text-sm" data-if="linkError != ''">{{ linkError }}</p>
         </card>
     </div>
-    <div class="app-body side-nav-host flex flex-1 min-h-0" data-if="!updateRequired">
-        <div class="side-nav-scrim" data-class-open="drawer" data-event-click="toggleDrawer()"></div>
-        <nav class="side-nav" data-if="session.loggedIn" data-class-narrow="!sidebar" data-class-drawer="drawer">
-            <div class="side-nav-head">
-                <span class="side-nav-label title-card">Render network</span>
-                <button class="icon-button side-nav-toggle" tooltip="Show or hide the labels" data-event-click="toggleSidebar()"><icon name="panel-left"/></button>
+    <div class="app-body" data-if="!updateRequired">
+        <side-nav title="Render network" data-if="session.loggedIn">
+            <side-nav-item icon="house" view="home" label="Home" active="navigation.view == 'job'"/>
+            <side-nav-item icon="monitor" view="node" label="This PC" active="navigation.view == 'node-setup'" data-if="desktop"/>
+            <div data-if="isAdmin">
+                <side-nav-heading>Admin</side-nav-heading>
+                <side-nav-item icon="hard-drive" view="admin-nodes" label="Nodes"/>
+                <side-nav-item icon="users" view="admin-users" label="Friends"/>
+                <side-nav-item icon="list" view="admin-jobs" label="All jobs"/>
             </div>
-            <div class="side-nav-pages">
-                <a class="category-item side-nav-link" tooltip="Home" data-class-active="navigation.view == 'home' || navigation.view == 'job'" data-event-click="pickView('home')"><icon name="house"/><span class="side-nav-label">Home</span></a>
-                <a class="category-item side-nav-link" data-if="desktop" tooltip="This PC" data-class-active="navigation.view == 'node' || navigation.view == 'node-setup'" data-event-click="pickView('node')"><icon name="monitor"/><span class="side-nav-label">This PC</span></a>
-                <div data-if="isAdmin">
-                    <div class="side-nav-group"><p class="sidebar-heading side-nav-label">Admin</p></div>
-                    <a class="category-item side-nav-link" tooltip="Nodes" data-class-active="navigation.view == 'admin-nodes'" data-event-click="pickView('admin-nodes')"><icon name="hard-drive"/><span class="side-nav-label">Nodes</span></a>
-                    <a class="category-item side-nav-link" tooltip="Friends" data-class-active="navigation.view == 'admin-users'" data-event-click="pickView('admin-users')"><icon name="users"/><span class="side-nav-label">Friends</span></a>
-                    <a class="category-item side-nav-link" tooltip="All jobs" data-class-active="navigation.view == 'admin-jobs'" data-event-click="pickView('admin-jobs')"><icon name="list"/><span class="side-nav-label">All jobs</span></a>
-                </div>
-            </div>
-            <div class="side-nav-account">
-                <div class="popover menu up side-nav-account-menu" data-class-open="accountMenu">
-                    <menu-item icon="settings" data-event-click="accountMenu = false; pickView('account')">Account settings</menu-item>
-                    <div class="menu-separator"></div>
-                    <menu-item icon="log-out" data-event-click="accountMenu = false; logOut()">Log out</menu-item>
-                </div>
-                <div class="side-nav-account-row" data-event-click="accountMenu = !accountMenu">
-                    <avatar>{{ initials }}</avatar>
-                    <div class="side-nav-account-text side-nav-label"><p class="body-strong">{{ session.user }}</p><p class="small text-muted">{{ roleName }}</p></div>
-                    <icon class="side-nav-label" name="chevrons-up-down"/>
-                </div>
-            </div>
-        </nav>
-        <main class="content flex-1 min-w-0" id="views"></main>
+            <side-nav-account slot="foot" name="{{ session.user }}" detail="{{ roleName }}" initials="{{ initials }}">
+                <menu-item icon="settings" data-event-click="showView('account')">Account settings</menu-item>
+                <div class="menu-separator"></div>
+                <menu-item icon="log-out" data-event-click="logOut()">Log out</menu-item>
+            </side-nav-account>
+        </side-nav>
+        <main class="content" id="views"></main>
     </div>
-    <hotkey key="Escape" data-event-click="accountMenu = false"/>
-    <div id="tooltip" class="tooltip floating"></div>
 </body>
 </rml>

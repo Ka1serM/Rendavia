@@ -4,9 +4,9 @@
 #include <memory>
 #include <optional>
 #include <thread>
+#include <vector>
 
 #include "App/Node/BlobCache.h"
-#include "App/Node/InspectTask.h"
 #include "App/Node/NodeSettings.h"
 #include "App/Node/RenderTask.h"
 #include "RmlKit/Rpc/Client.h"
@@ -23,11 +23,14 @@ public:
 
     void start();
     void stop();
+    //! The server sends the tasks that the node holds whenever the work of the node changes.
+    void tasksChanged(const std::vector<std::int64_t>& held);
+    //! A running task keeps its GPU; the next task renders on this one.
+    void setGpu(std::optional<Gpu> gpu);
 
 private:
     void tick();
-    void requestInspection();
-    void receivedInspection(RmlKit::Rpc::Result<std::optional<Inspection>> granted);
+    void wantTask();
     void requestTask();
     void received(RmlKit::Rpc::Result<std::optional<Lease>> lease);
     void taskEnded();
@@ -36,8 +39,7 @@ private:
     NodeSettings settings;
     BlobCache cache;
     std::unique_ptr<RenderTask> task;
-    std::unique_ptr<InspectTask> inspection;
-    std::chrono::steady_clock::time_point nextRequest;
+    bool wanted = false;
     bool running = false;
     bool requesting = false;
     bool cleaning = false;

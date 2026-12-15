@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -39,8 +40,6 @@ struct NodeHost {
     Rml::String appId;
     Rml::String serverUrl;
     SDL_Window* window = nullptr;
-    Rml::String gpu;
-    std::int64_t vramBytes = 0;
     std::function<void()> quit;
 };
 
@@ -51,12 +50,12 @@ public:
     NodeService& operator=(const NodeService&) = delete;
 
     bool hideOnClose();
-    void useImage(std::string value);
 
 private:
     void setRenderHere(bool on);
     void turnOn();
     void turnOff();
+    void registerGpu();
     void connect();
     void logIn();
     void loggedIn();
@@ -65,7 +64,7 @@ private:
     bool autoAccepts(const Offer& offer) const;
     void accept(std::int64_t jobId);
     void decline(std::int64_t jobId);
-    void report(bool ready);
+    void report(std::optional<Gpu> gpu);
     void refreshTray();
     void showWindow();
     void setStartWithOs(bool on);
@@ -73,6 +72,7 @@ private:
     NodeSettings settings() const;
 
     NodeHost host;
+    std::filesystem::path dataFolder;
     RmlKit::UI::Persisted<bool> renderHere;
     RmlKit::UI::Persisted<NodeKeys> keys;
     RmlKit::UI::Persisted<std::int64_t> nodeId;
@@ -89,8 +89,8 @@ private:
     RmlKit::UI::State<Rml::String> error;
     RmlKit::UI::State<std::vector<OfferRow>> offerRows;
     std::vector<Offer> offers;
-    std::string image;
-    bool setupReady = false;
+    std::optional<Gpu> setupGpu;
+    std::optional<Gpu> registeredGpu;
     RmlKit::UI::Action<Rendavia::registerNode> registering;
     SetupView setup;
     RmlKit::UI::Tray tray;

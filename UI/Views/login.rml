@@ -1,5 +1,6 @@
-<div id="login" class="view flex flex-col items-center justify-center h-full p-6">
-    <card title="Log in to Rendavia" description="Use the name and password from your admin." class="form-card">
+<div id="login" class="view flex flex-col items-center justify-center gap-6 h-full p-6">
+    <svg class="brand-logo" src="../../assets/logo.svg"/>
+    <card title="Log in to Rendavia" description="Use the name and password from your admin." class="w-90 max-w-full">
         <div class="flex flex-col gap-4">
             <field label="Name"><input class="input" type="text" placeholder="Name" data-value="loginName" data-event-change="logInOnEnter(ev.linebreak == true)"/></field>
             <field label="Password"><input class="input" type="password" placeholder="Password" data-value="loginPassword" data-event-change="logInOnEnter(ev.linebreak == true)"/></field>

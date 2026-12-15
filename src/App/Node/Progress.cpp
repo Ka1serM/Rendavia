@@ -31,18 +31,6 @@ std::optional<std::int32_t> readFrame(std::string_view line) {
     return leadingNumber<std::int32_t>(rest);
 }
 
-std::optional<float> readSampleFraction(std::string_view line) {
-    std::string_view rest = afterMarker(line, "Sample ");
-    const std::optional<std::int32_t> done = leadingNumber<std::int32_t>(rest);
-    if (!done || !rest.starts_with('/'))
-        return std::nullopt;
-    rest.remove_prefix(1);
-    const std::optional<std::int32_t> total = leadingNumber<std::int32_t>(rest);
-    if (!total || *total <= 0 || *done < 0 || *done > *total)
-        return std::nullopt;
-    return static_cast<float>(*done) / static_cast<float>(*total);
-}
-
 std::optional<std::string_view> readSaved(std::string_view line) {
     std::string_view rest = afterMarker(line, "Saved:");
     if (!rest.starts_with('\''))
@@ -57,7 +45,7 @@ std::optional<std::string_view> readSaved(std::string_view line) {
 }
 
 ProgressLine parseProgressLine(std::string_view line) {
-    return {.frame = readFrame(line), .sampleFraction = readSampleFraction(line), .saved = readSaved(line)};
+    return {.frame = readFrame(line), .saved = readSaved(line)};
 }
 
 }

@@ -5,7 +5,7 @@
             <p class="text-muted" data-if="allJobs.loading && !allJobs.ready">Loading</p>
             <div class="alert danger" data-if="allJobs.error != ''"><p class="alert-title">{{ allJobs.error }}</p></div>
             <empty data-if="allJobs.ready && allJobRows.size == 0" icon="folder" title="No jobs yet" text="No user has started a render."/>
-            <div class="table" data-if="allJobRows.size > 0">
+            <div class="table panel" data-if="allJobRows.size > 0">
                 <div class="table-head">
                     <span class="flex-1">Name</span>
                     <span class="w-32 phone-hide">Owner</span>
@@ -13,7 +13,7 @@
                     <span class="w-40 phone-hide">Frames</span>
                 </div>
                 <div data-for="row : allJobRows">
-                    <div class="table-row job-row flex items-center gap-4" data-event-click="openJob(row.job.id)">
+                    <div class="table-row flex items-center gap-4" data-event-click="openJob(row.job.id)">
                         <div class="flex-1 min-w-0 flex flex-col">
                             <span class="truncate font-medium">{{ row.job.name }}</span>
                             <span class="text-muted text-sm">{{ row.job.created }}</span>

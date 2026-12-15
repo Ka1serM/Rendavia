@@ -10,7 +10,8 @@
 
 namespace Rendavia {
 
-inline constexpr std::int32_t protocolVersion = 1;
+//! Each app pins one Blender build, so a new Blender needs a new protocolVersion and every node of one version renders the same.
+inline constexpr std::int32_t protocolVersion = 3;
 
 enum class Engine : std::uint8_t { Cycles, Eevee, Workbench, NoorRay, Other };
 enum class Device : std::uint8_t { Optix, Cuda, Hip, Cpu };
@@ -80,7 +81,6 @@ struct JobDetail {
     InspectReport report;
     Renderers renderers = Renderers::AdminOnly;
     std::vector<std::string> chosenUsers;
-    std::string image;
     std::vector<std::string> outputs;
     std::string log;
 };
@@ -102,22 +102,11 @@ struct NodeOffer {
 struct Lease {
     std::int64_t taskId = 0;
     std::int64_t jobId = 0;
-    std::string imageDigest;
     std::vector<FileEntry> files;
     std::string blendPath;
     std::int32_t frameStart = 1;
     std::int32_t frameEnd = 1;
     Device device = Device::Optix;
-    std::int64_t leaseSeconds = 120;
-};
-
-//! A node runs inspect.py on the project of a job that waits for inspection and sends back the report.
-struct Inspection {
-    std::int64_t jobId = 0;
-    std::string imageDigest;
-    std::vector<FileEntry> files;
-    std::string blendPath;
-    std::int64_t leaseSeconds = 120;
 };
 
 struct UserInfo {
@@ -130,7 +119,6 @@ struct UserInfo {
 struct Hello {
     std::int32_t protocolVersion = 0;
     std::string downloadUrl;
-    std::string image;
 };
 
 inline constexpr RmlKit::Method<Hello(std::int32_t clientProtocol)> hello;
@@ -143,13 +131,15 @@ inline constexpr RmlKit::Method<std::vector<std::string>(std::vector<std::string
 inline constexpr RmlKit::Method<std::int64_t(std::string name, std::vector<FileEntry> files, std::string blendPath, Renderers renderers,
                                              std::vector<std::string> chosenUsers)>
     createJob;
-//! Adds the linked files that the app found for a job that needs a fix, and the hub inspects the job again.
+//! Adds the linked files that the app found for a job that needs a fix, and the server inspects the job again.
 inline constexpr RmlKit::Method<void(std::int64_t id, std::vector<FileEntry> files)> addJobFiles;
 
 inline constexpr RmlKit::Method<std::vector<JobSummary>()> myJobs;
 inline constexpr RmlKit::Method<JobDetail(std::int64_t id)> job;
 inline constexpr RmlKit::Method<void(std::int64_t id)> cancelJob;
 inline constexpr RmlKit::Method<void(std::int64_t id)> resubmitJob;
+//! Renders a job that needs a fix without its missing files.
+inline constexpr RmlKit::Method<void(std::int64_t id)> renderAnyway;
 //! An empty file asks for the zip of the job.
 inline constexpr RmlKit::Method<std::string(std::int64_t id, std::string file)> downloadLink;
 inline constexpr RmlKit::Method<std::vector<std::string>()> userNames;
@@ -176,20 +166,18 @@ inline constexpr RmlKit::Method<std::vector<NodeOffer>()> myNodeOffers;
 inline constexpr RmlKit::Method<void(std::int64_t nodeId, std::int64_t jobId)> acceptJobOn;
 inline constexpr RmlKit::Method<void(std::int64_t nodeId, std::int64_t jobId)> declineJobOn;
 inline constexpr RmlKit::Method<std::optional<Lease>()> nextTask;
-inline constexpr RmlKit::Method<void(std::int64_t taskId, std::int32_t frame, float progress)> heartbeat;
+//! The node sends the frame that Blender starts, so the frames before it in the task are done.
+inline constexpr RmlKit::Method<void(std::int64_t taskId, std::int32_t frame)> reportFrame;
 inline constexpr RmlKit::Method<void(std::int64_t taskId)> finishTask;
 inline constexpr RmlKit::Method<void(std::int64_t taskId, std::string log)> failTask;
-inline constexpr RmlKit::Method<std::optional<Inspection>()> nextInspection;
-inline constexpr RmlKit::Method<void(std::int64_t jobId)> inspectionHeartbeat;
-//! The report is the JSON line that inspect.py prints after RENDAVIA_REPORT.
-inline constexpr RmlKit::Method<void(std::int64_t jobId, std::string report)> finishInspection;
-inline constexpr RmlKit::Method<void(std::int64_t jobId, std::string log)> failInspection;
 
 inline constexpr RmlKit::Event<JobSummary> jobChanged;
 inline constexpr RmlKit::Event<std::vector<Offer>> offersChanged;
+//! The tasks that the node still holds, sent whenever the work that a node may take changes: a node that holds none asks for a task.
+inline constexpr RmlKit::Event<std::vector<std::int64_t>> tasksChanged;
 inline constexpr RmlKit::Event<std::vector<NodeOffer>> nodeOffersChanged;
 inline constexpr RmlKit::Event<std::vector<NodeInfo>> nodesChanged;
-//! The hub tells the owner of a node that an admin approved it, so the node signs in.
+//! The server tells the owner of a node that an admin approved it, so the node signs in.
 inline constexpr RmlKit::Event<std::int64_t> nodeApproved;
 
 }

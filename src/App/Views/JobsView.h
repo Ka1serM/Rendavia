@@ -62,6 +62,7 @@ private:
     RmlKit::UI::Derived<JobRow> current;
     RmlKit::UI::Action<Rendavia::cancelJob> cancelling;
     RmlKit::UI::Action<Rendavia::resubmitJob> resubmitting;
+    RmlKit::UI::Action<Rendavia::renderAnyway> forcing;
     RmlKit::UI::Action<Rendavia::downloadLink> linking;
     RmlKit::UI::Query<Rendavia::myNodeOffers> pcOffers;
     RmlKit::UI::Derived<std::vector<PcOfferRow>> pcOfferRows;

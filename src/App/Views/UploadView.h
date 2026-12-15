@@ -20,7 +20,7 @@ namespace Rendavia::App {
 
 enum class UploadStep : std::uint8_t { Idle, Hashing, Uploading, Creating, Checking, Searching, Missing };
 
-//! Uploads one .blend file, then adds the files that the inspection names as missing until it names none or the app finds none.
+//! Uploads one .blend file and adds the missing files that the inspection names; a job that needs a fix gets them from folders the user picks.
 class UploadView final {
 public:
     using Created = std::move_only_function<void(std::int64_t job)>;
@@ -36,6 +36,7 @@ private:
 
     void reset();
     void pickBlend();
+    void fixJob(std::int64_t id);
     void open(const std::filesystem::path& path);
     void hashItems();
     void hashed(RmlKit::Rpc::Result<std::vector<FileEntry>> result);
@@ -45,6 +46,7 @@ private:
     void showUploadProgress(std::int64_t current);
     void create();
     void addFiles();
+    void renderAnyway();
     void check();
     void fetchJob();
     void search();

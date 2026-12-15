@@ -1,13 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 upload=/home/marcel/srv/web/apps/rendavia/server
-image=$(cat "$upload/image")
-if [[ ! "$image" =~ ^ghcr\.io/ka1serm/rendavia-render@sha256:[0-9a-f]{64}$ ]]; then
-    echo "The uploaded image is not a pinned render image: $image" >&2
-    exit 1
-fi
 install -D -m 755 "$upload/rendavia-server" /opt/rendavia/rendavia-server.new
 mv /opt/rendavia/rendavia-server.new /opt/rendavia/rendavia-server
 restorecon -R /opt/rendavia
-printf 'RENDAVIA_IMAGE=%s\n' "$image" > /var/lib/rendavia/image.env
 systemctl restart rendavia-server
