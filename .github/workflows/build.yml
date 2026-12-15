@@ -130,7 +130,7 @@ jobs:
             linux) cp "$BUILD/Rendavia" "$BUILD/rendavia-server" dist ;;
             windows) cp "$BUILD/Rendavia.exe" dist ;;
             web)
-              cp "$BUILD"/index.{html,js,wasm,data} "$BUILD/icon.png" dist
+              cp "$BUILD"/index.{html,js,wasm,data} "$BUILD/icon.svg" "$BUILD/touch-icon.png" dist
               #! nginx serves the brotli copies from br/ and the gzip copies next to the files.
               mkdir dist/br
               for file in index.js index.wasm index.data; do
