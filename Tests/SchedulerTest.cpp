@@ -267,6 +267,38 @@ TEST_CASE("offers follow the renderers of the job") {
     CHECK(fixture.offerIds(other) == std::vector{trusted, chosen});
 }
 
+TEST_CASE("a job for one node goes only to that node, once its owner accepts, and the node shows as busy") {
+    Fixture fixture;
+    const Node chosen = fixture.node("cid", 1);
+    const Node admin = fixture.node("ada", 2);
+    const std::int64_t job = fixture.job("bob", Renderers::Trusted, frames(1, 1));
+    ensure(fixture.database.execute("UPDATE jobs SET node = " + std::to_string(chosen.id)));
+
+    CHECK(fixture.offerIds(admin).empty());
+    CHECK(fixture.offerIds(chosen) == std::vector{job});
+    CHECK(!*fixture.scheduler.nextTask(chosen.caller()));
+    ensure(fixture.scheduler.acceptJob(chosen.caller(), job));
+    const auto lease = fixture.scheduler.nextTask(chosen.caller());
+    ensure(lease);
+    ensure(*lease);
+    CHECK((*lease)->jobId == job);
+
+    const auto bob = fixture.person("bob");
+    const auto available = fixture.scheduler.availableNodes(*authorize<PersonCaller>(*bob));
+    ensure(available);
+    ensure(available->size() == 1);
+    CHECK((*available)[0].id == admin.id);
+    ensure(fixture.scheduler.setNodeTrusted(fixture.admin(), chosen.id, true));
+    const auto trusted = fixture.scheduler.availableNodes(*authorize<PersonCaller>(*bob));
+    ensure(trusted);
+    ensure(trusted->size() == 2);
+    CHECK((*trusted)[0].id == chosen.id);
+    CHECK((*trusted)[0].busy);
+    CHECK_FALSE((*trusted)[1].busy);
+    ensure(fixture.scheduler.finishTask(chosen.caller(), (*lease)->taskId));
+    CHECK_FALSE((*fixture.scheduler.availableNodes(*authorize<PersonCaller>(*bob)))[0].busy);
+}
+
 TEST_CASE("offers need a capability for the engine and leases use the best device") {
     Fixture fixture;
     const Node eevee = fixture.node("bob", 1, {{Engine::Eevee, Device::Optix}});

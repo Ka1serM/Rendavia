@@ -69,6 +69,8 @@ public:
     std::int64_t leaseNumber(std::int64_t taskId);
 
     Result<std::vector<NodeInfo>> nodes(const AdminCaller& caller);
+    Result<std::vector<NodeInfo>> availableNodes(const PersonCaller& caller);
+    Result<std::vector<NodeInfo>> availableFor(std::string_view user);
     Result<void> setNodeState(const AdminCaller& caller, std::int64_t id, NodeState state);
     Result<void> setNodeTrusted(const AdminCaller& caller, std::int64_t id, bool trusted);
 
@@ -123,6 +125,7 @@ private:
     Result<void> setJobStatus(std::int64_t job, JobStatus status);
     Result<NodeInfo> nodeInfo(Statement& row);
     Result<std::vector<NodeInfo>> allNodes();
+    Result<std::vector<NodeInfo>> nodeList(Statement& rows);
     Result<std::vector<std::int64_t>> heldTasks(std::int64_t node);
     Result<void> leave(std::int64_t node);
     Result<void> requeueLeases(std::string_view where, std::int64_t key);

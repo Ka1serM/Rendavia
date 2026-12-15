@@ -13,12 +13,25 @@
 
 #include "App/Views/LinkedFiles.h"
 #include "RmlKit/Rpc/BlobTransfer.h"
+#include "RmlKit/UI/Models/Query.h"
 #include "RmlKit/UI/Models/State.h"
 #include "Shared/Api.h"
 
 namespace Rendavia::App {
 
 enum class UploadStep : std::uint8_t { Idle, Hashing, Uploading, Creating, Checking, Searching, Missing };
+
+struct AvailableNodeRow {
+    Rml::String id;
+    Rml::String name;
+    Rml::String owner;
+    Rml::String hardware;
+    Rml::String status;
+    Rml::String tone;
+    Rml::String label;
+
+    bool operator==(const AvailableNodeRow&) const = default;
+};
 
 //! Uploads one .blend file and adds the missing files that the inspection names; a job that needs a fix gets them from folders the user picks.
 class UploadView final {
@@ -65,6 +78,7 @@ private:
     std::unordered_set<std::string> taken;
     std::vector<MissingPath> missing;
     std::int64_t jobId = 0;
+    std::int64_t nodeId = 0;
     std::vector<std::size_t> queue;
     std::size_t queued = 0;
     std::int64_t queuedBytes = 0;
@@ -79,6 +93,9 @@ private:
     RmlKit::UI::State<float> progress;
     RmlKit::UI::State<Rml::String> error;
     RmlKit::UI::State<std::vector<Rml::String>> missingFiles;
+    RmlKit::UI::Query<Rendavia::availableNodes> availableNodes;
+    RmlKit::UI::Derived<std::vector<AvailableNodeRow>> availableNodeRows;
+    RmlKit::UI::State<Rml::String> uploadNode;
 };
 
 }

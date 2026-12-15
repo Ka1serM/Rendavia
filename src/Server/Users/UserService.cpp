@@ -57,7 +57,9 @@ constexpr std::array<std::string_view, 9> deleteOwnedRows{
     "DELETE FROM jobs WHERE owner = ?1",
 };
 
-constexpr std::array<std::string_view, 2> deleteNodes{
+//! A job that was for one of the deleted nodes goes to any node that may render it.
+constexpr std::array<std::string_view, 3> deleteNodes{
+    "UPDATE jobs SET node = NULL WHERE node IN (SELECT id FROM nodes WHERE owner = ?1)",
     "DELETE FROM node_capabilities WHERE node IN (SELECT id FROM nodes WHERE owner = ?1)",
     "DELETE FROM nodes WHERE owner = ?1",
 };

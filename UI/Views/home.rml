@@ -45,10 +45,15 @@
                         <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
                         <div class="item-text flex-1 min-w-0">
                             <p class="item-title">New job</p>
-                            <p class="item-detail">Drop a .blend file here.</p>
+                            <p class="item-detail" data-if="availableNodeRows.size > 0">Choose a node, then drop a .blend file here.</p>
+                            <p class="item-detail" data-if="availableNodeRows.size == 0">No node can render your jobs yet. A node is available once an admin trusts it.</p>
                         </div>
-                        <div class="flex items-center gap-2 phone-full">
-                            <btn size="small" variant="primary" icon="upload" data-event-click="pickBlend()">Upload file</btn>
+                        <div class="flex items-center gap-2 phone-full phone-wrap">
+                            <select class="input select upload-node" data-value="uploadNode">
+                                <option value="">Choose a node</option>
+                                <option data-for="node : availableNodeRows" data-attr-value="node.id">{{ node.label }}</option>
+                            </select>
+                            <btn size="small" variant="primary" icon="upload" data-attrif-disabled="uploadNode == ''" data-event-click="pickBlend()">Upload file</btn>
                         </div>
                     </div>
                     <div class="flex-1 flex flex-col gap-2" data-if="uploadStep >= 1 && uploadStep <= 5">
@@ -78,9 +83,26 @@
                 <div class="alert danger" data-if="uploadError != ''"><p class="alert-title">{{ uploadError }}</p></div>
             </div>
         </section>
-        <section class="content-section" data-if="isAdmin">
+        <section class="content-section">
             <div class="content-section-head"><h3 class="content-section-title">Network</h3></div>
-            <card>
+            <card data-if="!isAdmin">
+                <div class="flex items-center gap-4">
+                    <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-hard-drive.svg"/></div>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-medium">Render nodes</p>
+                        <p class="text-muted text-sm" data-if="availableNodes.ready && availableNodeRows.size == 0">No node is available yet. A node is available once an admin trusts it.</p>
+                        <p class="text-muted text-sm" data-if="availableNodeRows.size > 0">These nodes can render your jobs. Their owners accept each job.</p>
+                    </div>
+                </div>
+                <div class="alert danger" data-if="availableNodes.error != ''"><p class="alert-title">{{ availableNodes.error }}</p></div>
+                <div class="item-group" data-if="availableNodeRows.size > 0">
+                    <div data-for="row : availableNodeRows" class="item small">
+                        <div class="item-text"><p class="item-title">{{ row.name }}</p><p class="item-detail">{{ row.hardware }}</p><p class="item-detail">Owner: {{ row.owner }}</p></div>
+                        <span data-attr-class="'badge ' + row.tone">{{ row.status }}</span>
+                    </div>
+                </div>
+            </card>
+            <card data-if="isAdmin">
                 <div class="flex items-center gap-4 phone-wrap">
                     <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-hard-drive.svg"/></div>
                     <div class="flex-1 min-w-0">
@@ -95,7 +117,8 @@
                     <div data-for="row : nodeRows" class="item small">
                         <div class="item-text"><p class="item-title">{{ row.name }}</p><p class="item-detail">{{ row.hardware }}</p><p class="item-detail">Owner: {{ row.owner }}</p></div>
                         <span data-if="!row.approved" data-attr-class="'badge ' + row.tone">{{ row.state }}</span>
-                        <span data-if="row.approved" data-attr-class="row.online ? 'badge success' : 'badge outline'">{{ row.online ? 'Online' : 'Offline' }}</span>
+                        <span class="badge warning" data-if="row.approved && row.busy">Busy</span>
+                        <span data-if="row.approved && !row.busy" data-attr-class="row.online ? 'badge success' : 'badge outline'">{{ row.online ? 'Online' : 'Offline' }}</span>
                         <btn size="small" variant="primary" data-if="!row.approved" data-attrif-disabled="settingNodeState.pending" data-event-click="approveNode(row.id)">Approve</btn>
                     </div>
                 </div>

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdio>
 #include <format>
 #include <ranges>
@@ -82,6 +83,23 @@ Result<FileEntry> hashFile(const std::filesystem::path& path, const std::string&
     };
 }
 
+AvailableNodeRow toAvailableNodeRow(const NodeInfo& node) {
+    constexpr double gibibyte = 1024.0 * 1024.0 * 1024.0;
+    const auto [status, tone] = !node.online  ? std::pair{"Offline", "outline"}
+                                : node.busy   ? std::pair{"Busy", "warning"}
+                                : node.paused ? std::pair{"Paused", "outline"}
+                                              : std::pair{"Online", "success"};
+    return {
+        .id = std::to_string(node.id),
+        .name = node.name,
+        .owner = node.owner,
+        .hardware = std::format("{}, {:.0f} GB", node.gpu, static_cast<double>(node.vramBytes) / gibibyte),
+        .status = status,
+        .tone = tone,
+        .label = std::format("{} of {} ({})", node.name, node.owner, status),
+    };
+}
+
 template <typename Cancelled, typename Report>
 Result<std::vector<FileEntry>> hashFiles(const std::span<const LinkedFile> items, const Cancelled& cancelled, const Report& report) {
     const std::unique_ptr<std::uint8_t[]> buffer = std::make_unique<std::uint8_t[]>(hashBufferSize);
@@ -102,7 +120,13 @@ Result<std::vector<FileEntry>> hashFiles(const std::span<const LinkedFile> items
 
 UploadView::UploadView(const RmlKit::UI::Scope scope, SDL_Window* window, Created created)
     : window(window), client(scope.getClient()), created(std::move(created)), step(scope, "uploadStep"), title(scope, "uploadTitle"), text(scope, "uploadText"),
-      progress(scope, "uploadProgress"), error(scope, "uploadError"), missingFiles(scope, "missingFiles") {
+      progress(scope, "uploadProgress"), error(scope, "uploadError"), missingFiles(scope, "missingFiles"), availableNodes(scope, "availableNodes"),
+      availableNodeRows(scope, "availableNodeRows",
+                        [this] {
+                            return availableNodes().data | std::views::transform(toAvailableNodeRow) | std::ranges::to<std::vector>();
+                        }),
+      uploadNode(scope, "uploadNode") {
+    availableNodes.follow<availableNodesChanged>();
     RmlKit::UI::Model& model = scope.getModel();
     model.on("pickBlend", [this] {
         pickBlend();
@@ -127,6 +151,7 @@ UploadView::UploadView(const RmlKit::UI::Scope scope, SDL_Window* window, Create
             fetchJob();
     });
     client.onSession([this] {
+        uploadNode = "";
         if (step() == UploadStep::Checking)
             fetchJob();
     });
@@ -169,6 +194,7 @@ void UploadView::reset() {
     missing.clear();
     queue.clear();
     jobId = 0;
+    nodeId = 0;
     step = UploadStep::Idle;
     title = "";
     text = "";
@@ -210,7 +236,14 @@ void UploadView::open(const std::filesystem::path& path) {
         failed("Drop a .blend file. The app finds the files that it uses.");
         return;
     }
+    const Rml::String chosen = uploadNode();
+    std::int64_t node = 0;
+    if (std::from_chars(chosen.data(), chosen.data() + chosen.size(), node).ec != std::errc{} || node == 0) {
+        failed("Choose the node that renders the job.");
+        return;
+    }
     reset();
+    nodeId = node;
     blendFolder = path.parent_path();
     blendPath = RmlKit::Core::utf8(path.filename());
     items = {{.local = path, .path = blendPath}};
@@ -326,7 +359,7 @@ void UploadView::create() {
     title = "Creating job";
     text = "";
     const std::string name = RmlKit::Core::utf8(RmlKit::Core::pathFromUtf8(blendPath.c_str()).stem());
-    client.call<createJob>({name, files, blendPath, Renderers::Trusted, {}}, [this, token = std::weak_ptr(alive)](Result<std::int64_t> job) {
+    client.call<createJob>({name, files, blendPath, nodeId}, [this, token = std::weak_ptr(alive)](Result<std::int64_t> job) {
         if (token.expired())
             return;
         if (!job) {

@@ -69,10 +69,10 @@ void JobService::onInspecting(std::function<void(std::int64_t job)> action) {
 }
 
 void JobService::serve(RmlKit::Rpc::Server& server) {
-    server.on<Rendavia::createJob>([this](const PersonCaller& caller, std::string name, std::vector<FileEntry> files, std::string blendPath,
-                                          Renderers renderers, std::vector<std::string> chosenUsers) {
-        return createJob(caller, name, files, blendPath, renderers, chosenUsers);
-    });
+    server.on<Rendavia::createJob>(
+        [this](const PersonCaller& caller, std::string name, std::vector<FileEntry> files, std::string blendPath, std::int64_t node) {
+            return createJob(caller, name, files, blendPath, node);
+        });
     server.on<Rendavia::myJobs>([this](const PersonCaller& caller) {
         return myJobs(caller);
     });
@@ -100,33 +100,25 @@ void JobService::serve(RmlKit::Rpc::Server& server) {
 }
 
 Result<std::int64_t> JobService::createJob(const PersonCaller& caller, const std::string_view name, const std::vector<FileEntry>& files,
-                                           const std::string_view blendPath, const Renderers renderers, const std::vector<std::string>& chosenUsers) {
+                                           const std::string_view blendPath, const std::int64_t node) {
     if (name.empty() || name.size() > maxNameLength)
         return fail("bad-request", "A job name has 1 to 200 characters.");
-    if (std::to_underlying(renderers) > std::to_underlying(Renderers::Chosen))
-        return fail("bad-request", "The renderers of the job are not valid.");
-    if (renderers != Renderers::Chosen && !chosenUsers.empty())
-        return fail("bad-request", "Only a job for chosen renderers names users.");
     if (auto checked = checkFiles(files, blendPath); !checked)
         return std::unexpected(checked.error());
+    const auto available = scheduler.availableFor(caller.user);
+    if (!available)
+        return std::unexpected(available.error());
+    if (!std::ranges::contains(*available, node, &NodeInfo::id))
+        return fail("node-not-available", "This node does not render your jobs.");
     Sql::Transaction transaction(database);
     if (auto begun = transaction.begin(); !begun)
         return std::unexpected(begun.error());
-    if (auto inserted = insertJob(caller, name, blendPath, renderers); !inserted)
+    if (auto inserted = insertJob(caller, name, blendPath, node); !inserted)
         return std::unexpected(inserted.error());
     const std::int64_t id = database.lastInsertId();
     for (const FileEntry& file : files)
         if (auto added = insertFile(id, file); !added)
             return std::unexpected(added.error());
-    for (const std::string& user : chosenUsers) {
-        const auto known = Sql::exists(database, "SELECT 1 FROM users WHERE name = ? AND disabled = 0", std::string_view(user));
-        if (!known)
-            return std::unexpected(known.error());
-        if (!*known)
-            return fail("unknown-user", "The server has no user " + user + ".");
-        if (auto chosen = Sql::run(database, "INSERT OR IGNORE INTO job_chosen (job, user) VALUES (?, ?)", id, std::string_view(user)); !chosen)
-            return std::unexpected(chosen.error());
-    }
     if (auto counted = Sql::run(database, "UPDATE blobs SET refs = refs + 1 WHERE hash IN (SELECT DISTINCT hash FROM job_files WHERE job = ?)", id); !counted)
         return std::unexpected(counted.error());
     if (auto committed = transaction.commit(); !committed)
@@ -139,9 +131,9 @@ Result<std::int64_t> JobService::createJob(const PersonCaller& caller, const std
     return id;
 }
 
-Result<void> JobService::insertJob(const PersonCaller& caller, const std::string_view name, const std::string_view blendPath, const Renderers renderers) {
-    return Sql::run(database, "INSERT INTO jobs (owner, name, status, blend_path, renderers, report, created) VALUES (?, ?, ?, ?, ?, NULL, ?)",
-                    std::string_view(caller.user), name, integer(JobStatus::Inspecting), blendPath, integer(renderers), clock());
+Result<void> JobService::insertJob(const PersonCaller& caller, const std::string_view name, const std::string_view blendPath, const std::int64_t node) {
+    return Sql::run(database, "INSERT INTO jobs (owner, name, status, blend_path, renderers, report, created, node) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
+                    std::string_view(caller.user), name, integer(JobStatus::Inspecting), blendPath, integer(Renderers::Trusted), clock(), node);
 }
 
 Result<void> JobService::insertFile(const std::int64_t job, const FileEntry& file) {

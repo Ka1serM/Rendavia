@@ -26,7 +26,7 @@ public:
     void onInspecting(std::function<void(std::int64_t job)> action);
 
     Result<std::int64_t> createJob(const PersonCaller& caller, std::string_view name, const std::vector<FileEntry>& files, std::string_view blendPath,
-                                   Renderers renderers, const std::vector<std::string>& chosenUsers);
+                                   std::int64_t node);
     Result<std::vector<JobSummary>> myJobs(const PersonCaller& caller);
     Result<std::vector<JobSummary>> allJobs(const AdminCaller& caller);
     Result<JobDetail> job(const PersonCaller& caller, std::int64_t id);
@@ -44,7 +44,7 @@ private:
 
     Result<Owned> visibleJob(const PersonCaller& caller, std::int64_t id);
     Result<bool> retryTasks(std::int64_t id);
-    Result<void> insertJob(const PersonCaller& caller, std::string_view name, std::string_view blendPath, Renderers renderers);
+    Result<void> insertJob(const PersonCaller& caller, std::string_view name, std::string_view blendPath, std::int64_t node);
     Result<void> insertFile(std::int64_t job, const FileEntry& file);
     Result<std::vector<JobSummary>> summaries(Statement& ids);
     Result<std::string> taskLog(std::int64_t id);

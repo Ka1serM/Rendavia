@@ -78,7 +78,9 @@ struct Fixture {
 
     Fixture() {
         ensure(database.open((data / "db.sqlite").string()));
-        ensure(database.execute("INSERT INTO users VALUES ('ann', 'h', 0, 0, 0), ('bob', 'h', 0, 0, 0), ('ada', 'h', 1, 0, 0), ('old', 'h', 0, 0, 1)"));
+        ensure(database.execute("INSERT INTO users VALUES ('ann', 'h', 0, 0, 0), ('bob', 'h', 0, 0, 0), ('ada', 'h', 1, 0, 0), ('old', 'h', 0, 0, 1);"
+                                "INSERT INTO nodes VALUES (1, 'bob', 'trusted', 'k1', 'RTX', 1, 1, 1, 0), (2, 'bob', 'untrusted', 'k2', 'RTX', 1, 1, 0, 0), "
+                                "(3, 'bob', 'pending', 'k3', 'RTX', 1, 0, 1, 0), (4, 'ann', 'own', 'k4', 'RTX', 1, 1, 0, 0)"));
         ensure(blobs.open(data / "db.sqlite"));
         write(data / "key", std::string(32, 'k'));
         ensure(outputs.open((data / "db.sqlite").string(), data / "key"));
@@ -112,7 +114,7 @@ struct Fixture {
     }
 
     std::int64_t createJob(const std::vector<FileEntry>& files) {
-        const auto id = jobs.createJob(caller(*ann), "scene", files, "scene.blend", Renderers::AdminOnly, {});
+        const auto id = jobs.createJob(caller(*ann), "scene", files, "scene.blend", 1);
         ensure(id);
         return *id;
     }
@@ -152,7 +154,7 @@ TEST_CASE("createJob checks its files and counts the blob references") {
     const std::string blend = fixture.upload(*fixture.ann, "blend");
     const std::string texture = fixture.upload(*fixture.ann, "texture");
     const auto create = [&](std::vector<FileEntry> files, std::string blendPath = "scene.blend") {
-        return fixture.jobs.createJob(Fixture::caller(*fixture.ann), "scene", files, blendPath, Renderers::AdminOnly, {});
+        return fixture.jobs.createJob(Fixture::caller(*fixture.ann), "scene", files, blendPath, 1);
     };
     CHECK(create({{"scene.blend", blend, 5}}, "other.blend").error().code == "bad-path");
     CHECK(create({{"../scene.blend", blend, 5}}).error().code == "bad-path");
@@ -167,9 +169,11 @@ TEST_CASE("createJob checks its files and counts the blob references") {
     fixture.createJob({{"scene.blend", blend, 5}});
     CHECK(fixture.integer("SELECT refs FROM blobs WHERE size = 5") == 2);
 
-    const auto chosen =
-        fixture.jobs.createJob(Fixture::caller(*fixture.ann), "scene", {{"scene.blend", blend, 5}}, "scene.blend", Renderers::Chosen, {"bob", "nobody"});
-    CHECK(chosen.error().code == "unknown-user");
+    for (const std::int64_t node : {0, 2, 3, 5})
+        CHECK(fixture.jobs.createJob(Fixture::caller(*fixture.ann), "scene", {{"scene.blend", blend, 5}}, "scene.blend", node).error().code
+              == "node-not-available");
+    ensure(fixture.jobs.createJob(Fixture::caller(*fixture.ann), "scene", {{"scene.blend", blend, 5}}, "scene.blend", 4));
+    CHECK(fixture.integer("SELECT node FROM jobs ORDER BY id DESC LIMIT 1") == 4);
     const auto names = fixture.jobs.userNames(Fixture::caller(*fixture.ann));
     ensure(names);
     CHECK(*names == std::vector<std::string>{"ada", "ann", "bob"});
@@ -180,7 +184,7 @@ TEST_CASE("createJob checks its files and counts the blob references") {
     CHECK(fixture.jobs.job(Fixture::caller(*fixture.bob), id).error().code == "not-found");
     const auto mine = fixture.jobs.myJobs(Fixture::caller(*fixture.ann));
     ensure(mine);
-    CHECK(mine->size() == 2);
+    CHECK(mine->size() == 3);
     const auto theirs = fixture.jobs.myJobs(Fixture::caller(*fixture.bob));
     ensure(theirs);
     CHECK(theirs->empty());

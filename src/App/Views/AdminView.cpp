@@ -69,6 +69,7 @@ NodeRow toNodeRow(const NodeInfo& node) {
         .trusted = node.trusted,
         .online = node.online,
         .paused = node.paused,
+        .busy = node.busy,
     };
 }
 

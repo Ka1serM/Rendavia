@@ -35,6 +35,7 @@ struct NodeRow {
     bool trusted = false;
     bool online = false;
     bool paused = false;
+    bool busy = false;
 
     bool operator==(const NodeRow&) const = default;
 };

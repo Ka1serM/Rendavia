@@ -5,7 +5,7 @@
 namespace Rendavia::Server {
 
 namespace {
-constexpr std::array<std::string_view, 6> steps{
+constexpr std::array<std::string_view, 7> steps{
     R"sql(
 CREATE TABLE users (name TEXT PRIMARY KEY, hash TEXT NOT NULL, role INTEGER NOT NULL, must_change INTEGER NOT NULL, disabled INTEGER NOT NULL);
 CREATE TABLE sessions (key TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name), expires INTEGER NOT NULL);
@@ -35,6 +35,9 @@ ALTER TABLE nodes DROP COLUMN last_seen;
 )sql",
     R"sql(
 ALTER TABLE jobs DROP COLUMN image_digest;
+)sql",
+    R"sql(
+ALTER TABLE jobs ADD COLUMN node INTEGER REFERENCES nodes(id);
 )sql",
 };
 }

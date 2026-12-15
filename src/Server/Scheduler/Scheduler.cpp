@@ -132,6 +132,9 @@ void Scheduler::serve() {
     server.on<Rendavia::nodes>([this](const AdminCaller& caller) {
         return nodes(caller);
     });
+    server.on<Rendavia::availableNodes>([this](const PersonCaller& caller) {
+        return availableNodes(caller);
+    });
     server.on<Rendavia::setNodeState>([this](const AdminCaller& caller, std::int64_t id, NodeState state) {
         return setNodeState(caller, id, state);
     });
@@ -319,13 +322,13 @@ Result<std::vector<Scheduler::Candidate>> Scheduler::candidates(const std::int64
             break;
         capabilities.push_back({.engine = static_cast<Engine>(capabilityRows->integer(0)), .device = static_cast<Device>(capabilityRows->integer(1))});
     }
-    //! A node takes the jobs of its own owner without an offer, so nobody has to accept their own render on their own PC.
+    //! A node takes its owner's jobs without an offer; a job from before the node choice has no node and keeps the old rules of who renders it.
     auto jobs = query("SELECT j.id, j.owner, j.name, j.report, n.owner = j.owner OR EXISTS (SELECT 1 FROM job_accepts a WHERE a.job = j.id AND a.node = n.id) "
                       "FROM jobs j, nodes n JOIN users u ON u.name = n.owner "
                       "WHERE n.id = ?1 AND n.state = ?2 AND j.status IN (?3, ?4) AND j.report IS NOT NULL "
                       "AND NOT EXISTS (SELECT 1 FROM job_declines d WHERE d.job = j.id AND d.node = n.id) "
-                      "AND (u.role = ?5 OR n.owner = j.owner OR (j.renderers = ?6 AND n.trusted = 1) "
-                      "OR (j.renderers = ?7 AND EXISTS (SELECT 1 FROM job_chosen c WHERE c.job = j.id AND c.user = n.owner))) "
+                      "AND (j.node = n.id OR (j.node IS NULL AND (u.role = ?5 OR n.owner = j.owner OR (j.renderers = ?6 AND n.trusted = 1) "
+                      "OR (j.renderers = ?7 AND EXISTS (SELECT 1 FROM job_chosen c WHERE c.job = j.id AND c.user = n.owner))))) "
                       "ORDER BY j.id",
                       node, integer(NodeState::Approved), integer(JobStatus::Waiting), integer(JobStatus::Rendering), integer(Role::Admin),
                       integer(Renderers::Trusted), integer(Renderers::Chosen));
@@ -593,6 +596,7 @@ Result<std::optional<Lease>> Scheduler::nextTask(const NodeCaller& caller) {
     //! A node asks for a task only while it runs none, so a task that it still holds was lost, for example in a restart of the app.
     if (auto lost = requeueLeases("node", *node); !lost)
         return std::unexpected(lost.error());
+    const bool held = database.changes() > 0;
     const auto found = candidates(*node);
     if (!found)
         return std::unexpected(found.error());
@@ -600,9 +604,15 @@ Result<std::optional<Lease>> Scheduler::nextTask(const NodeCaller& caller) {
         if (!candidate.accepted)
             continue;
         auto granted = lease(*node, candidate);
-        if (!granted || *granted)
+        if (!granted)
             return granted;
+        if (*granted) {
+            announceNodes();
+            return granted;
+        }
     }
+    if (held)
+        announceNodes();
     return std::nullopt;
 }
 
@@ -661,6 +671,7 @@ Result<void> Scheduler::finishTask(const NodeCaller& caller, const std::int64_t 
         return std::unexpected(task.error());
     if (auto done = run("UPDATE tasks SET status = ?, lease_until = NULL WHERE id = ?", integer(TaskStatus::Done), taskId); !done)
         return done;
+    announceNodes();
     auto open = query("SELECT EXISTS (SELECT 1 FROM tasks WHERE job = ? AND status != ?)", task->job, integer(TaskStatus::Done));
     if (!open)
         return std::unexpected(open.error());
@@ -688,11 +699,13 @@ Result<void> Scheduler::release(const Task& task, const std::string_view log) {
         if (auto queued = run("UPDATE tasks SET status = ?, node = NULL, lease_until = NULL, log = ? WHERE id = ?", integer(TaskStatus::Queued), log, task.id);
             !queued)
             return queued;
+        announceNodes();
         announceOffers();
         return {};
     }
     if (auto failed = run("UPDATE tasks SET status = ?, lease_until = NULL, log = ? WHERE id = ?", integer(TaskStatus::Failed), log, task.id); !failed)
         return failed;
+    announceNodes();
     return setJobStatus(task.job, JobStatus::Failed);
 }
 
@@ -938,7 +951,14 @@ Result<NodeInfo> Scheduler::nodeInfo(Statement& row) {
                   .state = static_cast<NodeState>(row.integer(5)),
                   .trusted = row.integer(6) != 0,
                   .online = connections.contains(row.integer(0)),
-                  .paused = row.integer(7) != 0};
+                  .paused = row.integer(7) != 0,
+                  .busy = false};
+    auto busy = query("SELECT EXISTS (SELECT 1 FROM tasks WHERE node = ? AND status = ?)", info.id, integer(TaskStatus::Leased));
+    if (!busy)
+        return std::unexpected(busy.error());
+    if (const auto row = busy->step(); !row)
+        return std::unexpected(row.error());
+    info.busy = busy->integer(0) != 0;
     auto capabilities = query("SELECT engine, device FROM node_capabilities WHERE node = ?", info.id);
     if (!capabilities)
         return std::unexpected(capabilities.error());
@@ -957,18 +977,35 @@ Result<std::vector<NodeInfo>> Scheduler::nodes(const AdminCaller&) {
     return allNodes();
 }
 
+Result<std::vector<NodeInfo>> Scheduler::availableNodes(const PersonCaller& caller) {
+    return availableFor(caller.user);
+}
+
+Result<std::vector<NodeInfo>> Scheduler::availableFor(const std::string_view user) {
+    auto rows = query("SELECT n.id, n.owner, n.name, n.gpu, n.vram, n.state, n.trusted, n.paused FROM nodes n JOIN users u ON u.name = n.owner "
+                      "WHERE n.state = ?1 AND (n.trusted = 1 OR u.role = ?2 OR n.owner = ?3) ORDER BY n.id",
+                      integer(NodeState::Approved), integer(Role::Admin), user);
+    if (!rows)
+        return std::unexpected(rows.error());
+    return nodeList(*rows);
+}
+
 Result<std::vector<NodeInfo>> Scheduler::allNodes() {
     auto rows = query("SELECT id, owner, name, gpu, vram, state, trusted, paused FROM nodes ORDER BY id");
     if (!rows)
         return std::unexpected(rows.error());
+    return nodeList(*rows);
+}
+
+Result<std::vector<NodeInfo>> Scheduler::nodeList(Statement& rows) {
     std::vector<NodeInfo> all;
     while (true) {
-        const auto found = rows->step();
+        const auto found = rows.step();
         if (!found)
             return std::unexpected(found.error());
         if (!*found)
             break;
-        auto info = nodeInfo(*rows);
+        auto info = nodeInfo(rows);
         if (!info)
             return std::unexpected(info.error());
         all.push_back(std::move(*info));
@@ -985,6 +1022,30 @@ void Scheduler::announceNodes() {
             return receiver.role<Role>() == Role::Admin;
         },
         *all);
+    auto users = query("SELECT name FROM users WHERE disabled = 0");
+    if (!users)
+        return report(users.error());
+    std::vector<std::string> names;
+    while (true) {
+        const auto row = users->step();
+        if (!row)
+            return report(row.error());
+        if (!*row)
+            break;
+        names.emplace_back(users->text(0));
+    }
+    for (const std::string& name : names) {
+        const auto available = availableFor(name);
+        if (!available) {
+            report(available.error());
+            continue;
+        }
+        server.sendIf<availableNodesChanged>(
+            [&name](const Session& session) {
+                return !isNode(session) && session.owner().user == name;
+            },
+            *available);
+    }
 }
 
 Result<void> Scheduler::setNodeState(const AdminCaller&, const std::int64_t id, const NodeState state) {

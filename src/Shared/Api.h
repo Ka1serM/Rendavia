@@ -11,7 +11,7 @@
 namespace Rendavia {
 
 //! Each app pins one Blender build, so a new Blender needs a new protocolVersion and every node of one version renders the same.
-inline constexpr std::int32_t protocolVersion = 3;
+inline constexpr std::int32_t protocolVersion = 4;
 
 enum class Engine : std::uint8_t { Cycles, Eevee, Workbench, NoorRay, Other };
 enum class Device : std::uint8_t { Optix, Cuda, Hip, Cpu };
@@ -64,6 +64,7 @@ struct NodeInfo {
     bool trusted = false;
     bool online = false;
     bool paused = true;
+    bool busy = false;
 };
 
 struct JobSummary {
@@ -128,9 +129,8 @@ inline constexpr RmlKit::Method<void(std::string oldPassword, std::string newPas
 inline constexpr RmlKit::Method<UserInfo()> me;
 
 inline constexpr RmlKit::Method<std::vector<std::string>(std::vector<std::string> hashes)> missingBlobs;
-inline constexpr RmlKit::Method<std::int64_t(std::string name, std::vector<FileEntry> files, std::string blendPath, Renderers renderers,
-                                             std::vector<std::string> chosenUsers)>
-    createJob;
+//! The node is one of availableNodes; only it renders the job, once its owner accepts.
+inline constexpr RmlKit::Method<std::int64_t(std::string name, std::vector<FileEntry> files, std::string blendPath, std::int64_t node)> createJob;
 //! Adds the linked files that the app found for a job that needs a fix, and the server inspects the job again.
 inline constexpr RmlKit::Method<void(std::int64_t id, std::vector<FileEntry> files)> addJobFiles;
 
@@ -143,6 +143,8 @@ inline constexpr RmlKit::Method<void(std::int64_t id)> renderAnyway;
 //! An empty file asks for the zip of the job.
 inline constexpr RmlKit::Method<std::string(std::int64_t id, std::string file)> downloadLink;
 inline constexpr RmlKit::Method<std::vector<std::string>()> userNames;
+//! The approved nodes that render the jobs of the caller: the trusted ones, the ones of admins and the caller's own.
+inline constexpr RmlKit::Method<std::vector<NodeInfo>()> availableNodes;
 
 inline constexpr RmlKit::Method<std::vector<UserInfo>()> users;
 inline constexpr RmlKit::Method<std::string(std::string name)> addUser;
@@ -177,6 +179,7 @@ inline constexpr RmlKit::Event<std::vector<Offer>> offersChanged;
 inline constexpr RmlKit::Event<std::vector<std::int64_t>> tasksChanged;
 inline constexpr RmlKit::Event<std::vector<NodeOffer>> nodeOffersChanged;
 inline constexpr RmlKit::Event<std::vector<NodeInfo>> nodesChanged;
+inline constexpr RmlKit::Event<std::vector<NodeInfo>> availableNodesChanged;
 //! The server tells the owner of a node that an admin approved it, so the node signs in.
 inline constexpr RmlKit::Event<std::int64_t> nodeApproved;
 
