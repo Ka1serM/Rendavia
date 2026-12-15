@@ -147,7 +147,7 @@ private:
         Styles::setColorScheme(colorSchemeNamed(colorScheme()));
     }};
     LoginView login{this, getRouter()};
-    JobsView jobs{this, getRouter(), getWindow()};
+    JobsView jobs{this, getRouter(), getWindow(), getRenderer()};
     UploadView upload{this, getWindow(), [this](std::int64_t) {
                           jobs.refresh();
                       }};

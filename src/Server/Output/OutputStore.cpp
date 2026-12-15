@@ -251,8 +251,17 @@ Result<void> OutputStore::commit(const std::int64_t nodeId, const std::string_vi
         std::filesystem::rename(tempFile, target, error);
     if (error)
         return fail("io", "The output cannot be stored: " + error.message());
-    const std::scoped_lock lock(databaseMutex);
-    return run(database, "INSERT OR REPLACE INTO outputs (job, path, size) VALUES (?, ?, ?)", output->job, output->path, static_cast<std::int64_t>(size));
+    {
+        const std::scoped_lock lock(databaseMutex);
+        if (auto stored =
+                run(database, "INSERT OR REPLACE INTO outputs (job, path, size) VALUES (?, ?, ?)", output->job, output->path, static_cast<std::int64_t>(size));
+            !stored)
+            return stored;
+    }
+    server.post([this, job = output->job] {
+        scheduler.announceJob(job);
+    });
+    return {};
 }
 
 std::string OutputStore::sign(const std::string_view payload) const {

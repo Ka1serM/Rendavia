@@ -6,6 +6,8 @@
 #include <RmlUi/Core/Types.h>
 #include <SDL3/SDL_video.h>
 
+#include "App/Views/FramePreview.h"
+#include "RmlKit/UI/Backend/Renderer.h"
 #include "RmlKit/UI/Backend/Router.h"
 #include "RmlKit/UI/Models/Query.h"
 #include "RmlKit/UI/Models/State.h"
@@ -43,7 +45,7 @@ PcOfferRow toOfferRow(const NodeOffer& offer);
 
 class JobsView final {
 public:
-    JobsView(RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window);
+    JobsView(RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window, RmlKit::UI::Renderer& renderer);
 
     void open(std::int64_t id);
     void refresh();
@@ -69,6 +71,9 @@ private:
     RmlKit::UI::Action<Rendavia::acceptJobOn> accepting;
     RmlKit::UI::Action<Rendavia::declineJobOn> declining;
     RmlKit::UI::State<Rml::String> downloadError;
+    FramePreview preview;
+    RmlKit::UI::Derived<Rml::String> previewFile;
+    RmlKit::UI::Effect showPreview;
 };
 
 }

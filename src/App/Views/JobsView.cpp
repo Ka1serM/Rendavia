@@ -1,9 +1,12 @@
 #include "App/Views/JobsView.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <format>
 #include <ranges>
+#include <string>
+#include <string_view>
 
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/SystemInterface.h>
@@ -41,6 +44,21 @@ StatusLook look(const JobStatus status) {
     return {"Unknown", "danger"};
 }
 
+bool isImage(const std::string_view path) {
+    const std::size_t dot = path.find_last_of('.');
+    if (dot == std::string_view::npos)
+        return false;
+    std::string extension(path.substr(dot + 1));
+    for (char& letter : extension)
+        letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+    return extension == "png" || extension == "jpg" || extension == "jpeg";
+}
+
+Rml::String newestImage(const std::vector<std::string>& outputs) {
+    const auto found = std::ranges::find_if(outputs | std::views::reverse, isImage);
+    return found == outputs.rend() ? Rml::String() : *found;
+}
+
 bool isActive(const JobStatus status) {
     return status == JobStatus::Inspecting || status == JobStatus::Waiting || status == JobStatus::Rendering || status == JobStatus::Packing;
 }
@@ -73,7 +91,7 @@ PcOfferRow toOfferRow(const NodeOffer& offer) {
             .node = offer.nodeName};
 }
 
-JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window)
+JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SDL_Window* window, RmlKit::UI::Renderer& renderer)
     : router(router), client(scope.getClient()), window(window), jobs(scope, "jobs"),
       jobRows(scope, "jobRows",
               [this] {
@@ -93,7 +111,14 @@ JobsView::JobsView(const RmlKit::UI::Scope scope, RmlKit::UI::Router& router, SD
                   [this] {
                       return pcOffers().data | std::views::transform(toOfferRow) | std::ranges::to<std::vector>();
                   }),
-      accepting(scope, "acceptingOffer"), declining(scope, "decliningOffer") {
+      accepting(scope, "acceptingOffer"), declining(scope, "decliningOffer"), preview(scope, renderer),
+      previewFile(scope, "previewFile",
+                  [this] {
+                      return newestImage(detail().data.outputs);
+                  }),
+      showPreview([this] {
+          preview.show(selected(), previewFile());
+      }) {
     scope.getClient().on<nodeOffersChanged>([this](const std::vector<NodeOffer>& next) {
         pcOffers.update([&](std::vector<NodeOffer>& list) {
             list = next;
@@ -160,13 +185,10 @@ void JobsView::apply(const JobSummary& changed) {
     });
     if (changed.id != selected() || !detail().ready)
         return;
-    if (changed.status != detail().data.summary.status) {
-        detail.refetch();
-        return;
-    }
     detail.update([&](JobDetail& shown) {
         shown.summary = changed;
     });
+    detail.refetch();
 }
 
 void JobsView::open(const std::int64_t id) {

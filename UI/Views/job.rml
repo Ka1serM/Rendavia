@@ -39,14 +39,10 @@
                 </div>
                 <card class="gap-2"><p data-for="missing : job.data.report.missing" class="truncate">{{ missing.path }}</p></card>
             </section>
-            <section class="content-section" data-if="job.data.outputs.size > 0">
-                <div class="content-section-head"><h3 class="content-section-title">Output</h3></div>
-                <div class="item-group panel">
-                    <div data-for="file : job.data.outputs" class="item small">
-                        <div class="item-text"><p class="item-title truncate">{{ file }}</p></div>
-                        <btn size="small" variant="ghost" icon="download" data-attrif-disabled="linking.pending" data-event-click="downloadOutput(file)">Download</btn>
-                    </div>
-                </div>
+            <section class="content-section" data-if="previewFile != ''">
+                <div class="content-section-head"><h3 class="content-section-title">Preview</h3><span class="text-muted text-sm truncate">{{ previewFile }}</span></div>
+                <div class="alert danger" data-if="framePreviewError != ''"><p class="alert-title">{{ framePreviewError }}</p></div>
+                <card data-if="framePreview != ''"><img class="w-full" data-attr-src="framePreview" data-attr-width="framePreviewWidth" data-attr-height="framePreviewHeight"/></card>
             </section>
             <section class="content-section" data-if="job.data.log != ''">
                 <div class="content-section-head">
