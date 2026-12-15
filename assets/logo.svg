@@ -22,10 +22,8 @@
     <clipPath id="clip-r"><use href="#r" xlink:href="#r" clip-rule="evenodd"/></clipPath>
     <clipPath id="clip-dot"><use href="#dot" xlink:href="#dot"/></clipPath>
   </defs>
-  <g transform="translate(0 1.1)" fill="#5a2a00" stroke="#5a2a00" stroke-linejoin="round"><use href="#r" xlink:href="#r" stroke-width="0.22" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="0.66" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="1.1" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="1.54" opacity="0.04"/><use href="#r" xlink:href="#r" stroke-width="1.98" opacity="0.04"/></g>
   <use href="#r" xlink:href="#r" fill="url(#orange)"/>
   <g clip-path="url(#clip-r)"><use href="#r" xlink:href="#r" fill="none" stroke="url(#glyph-rim)" stroke-width="1.1" opacity=".5"/></g>
-  <g transform="translate(0 0.8)" fill="#003a66" stroke="#003a66" stroke-linejoin="round"><use href="#dot" xlink:href="#dot" stroke-width="0.23" opacity="0.05"/><use href="#dot" xlink:href="#dot" stroke-width="0.68" opacity="0.05"/><use href="#dot" xlink:href="#dot" stroke-width="1.12" opacity="0.05"/><use href="#dot" xlink:href="#dot" stroke-width="1.57" opacity="0.05"/></g>
   <use href="#dot" xlink:href="#dot" fill="url(#blue)"/>
   <g clip-path="url(#clip-dot)"><use href="#dot" xlink:href="#dot" fill="none" stroke="url(#dot-rim)" stroke-width="1" opacity=".5"/></g>
 </svg>

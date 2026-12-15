@@ -39,6 +39,10 @@ def soft_shadow(ref, dy, colour, opacity, spread, steps):
     return f'<g transform="translate(0 {f(dy)})" fill="{colour}" stroke="{colour}" stroke-linejoin="round">{layers}</g>'
 
 
+def glyph_shadow(ref, dy, colour, opacity, spread, steps):
+    return "" if mark else f"\n  {soft_shadow(ref, dy, colour, opacity, spread, steps)}"
+
+
 tile_defs = "" if mark else f'''    <rect id="tile-shape" width="{f(T)}" height="{f(T)}" x="{f(X0)}" y="{f(X0)}" rx="{f(RX)}"/>
     <linearGradient id="tile" x1="0" x2="0" y1="{f(X0 + T)}" y2="{f(X0)}" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#f1efeb"/><stop offset="1" stop-color="#fdfcfc"/>
@@ -83,11 +87,9 @@ svg = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org
     </linearGradient>
     <clipPath id="clip-r">{use("r", clip_rule="evenodd")}</clipPath>
     <clipPath id="clip-dot">{use("dot")}</clipPath>
-  </defs>{tile}
-  {soft_shadow("r", 1.1, "#5a2a00", 0.2, 1.1, 5)}
+  </defs>{tile}{glyph_shadow("r", 1.1, "#5a2a00", 0.2, 1.1, 5)}
   {use("r", fill="url(#orange)")}
-  <g clip-path="url(#clip-r)">{use("r", fill="none", stroke="url(#glyph-rim)", stroke_width="1.1", opacity=".5")}</g>
-  {soft_shadow("dot", 0.8, "#003a66", 0.2, 0.9, 4)}
+  <g clip-path="url(#clip-r)">{use("r", fill="none", stroke="url(#glyph-rim)", stroke_width="1.1", opacity=".5")}</g>{glyph_shadow("dot", 0.8, "#003a66", 0.2, 0.9, 4)}
   {use("dot", fill="url(#blue)")}
   <g clip-path="url(#clip-dot)">{use("dot", fill="none", stroke="url(#dot-rim)", stroke_width="1", opacity=".5")}</g>
 </svg>
