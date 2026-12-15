@@ -200,7 +200,7 @@ void UploadView::reset() {
     text = "";
     progress = 0.0f;
     error = "";
-    missingFiles = {};
+    missingFiles.set({});
 }
 
 void UploadView::failed(const Rml::String& message) {
