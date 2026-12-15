@@ -282,6 +282,7 @@ Result<void> JobService::cancelJob(const PersonCaller& caller, const std::int64_
     if (auto committed = transaction.commit(); !committed)
         return committed;
     announce(id);
+    scheduler.announceNodes();
     return {};
 }
 
