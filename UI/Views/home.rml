@@ -23,23 +23,6 @@
             <p class="text-muted mb-4" data-if="jobs.loading && !jobs.ready">Loading</p>
             <div class="alert danger mb-4" data-if="jobs.error != '' || linking.error != '' || downloadError != '' || resubmitting.error != '' || forcing.error != ''"><p class="alert-title">{{ jobs.error }}{{ linking.error }}{{ downloadError }}{{ resubmitting.error }}{{ forcing.error }}</p></div>
             <div class="flex flex-col gap-3">
-                <div data-for="row : jobRows" class="item panel">
-                    <div class="item-text flex flex-col gap-2 cursor-pointer" data-event-click="openJob(row.id)">
-                        <div class="flex items-center gap-2">
-                            <p class="item-title truncate">{{ row.name }}</p>
-                            <span data-attr-class="'badge ' + row.tone">{{ row.status }}</span>
-                        </div>
-                        <progress data-attr-value="row.progress"/>
-                        <div class="flex items-center justify-between gap-4 item-detail">
-                            <span>Frame {{ row.frames }}</span>
-                            <span>{{ row.created }}</span>
-                        </div>
-                    </div>
-                    <btn size="small" variant="primary" icon="download" data-if="row.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadZip(row.id)">Download zip</btn>
-                    <btn size="small" variant="primary" icon="folder" data-if="row.status == 'Needs a fix'" data-attrif-disabled="uploadStep != 0 && uploadStep != 6" data-event-click="addMissingFiles(row.id)">Add files</btn>
-                    <btn size="small" variant="secondary" icon="zap" data-if="row.status == 'Needs a fix'" data-attrif-disabled="forcing.pending" data-event-click="renderAnyway(row.id)">Render anyway</btn>
-                    <btn size="small" variant="primary" icon="refresh-cw" data-if="row.status == 'Failed' || row.status == 'Cancelled' || row.status == 'Needs a fix'" data-attrif-disabled="resubmitting.pending" data-event-click="retryJob(row.id)">Retry</btn>
-                </div>
                 <div class="item panel file-drop" data-event-filedrop="dropUpload()">
                     <div class="flex-1 min-w-0 flex items-center gap-4 phone-wrap" data-if="uploadStep == 0">
                         <div class="empty-media"><svg src="/UI/RmlKit/Icons/icon-upload.svg"/></div>
@@ -81,6 +64,23 @@
                     </div>
                 </div>
                 <div class="alert danger" data-if="uploadError != ''"><p class="alert-title">{{ uploadError }}</p></div>
+                <div data-for="row : jobRows" class="item panel">
+                    <div class="item-text flex flex-col gap-2 cursor-pointer" data-event-click="openJob(row.id)">
+                        <div class="flex items-center gap-2">
+                            <p class="item-title truncate">{{ row.name }}</p>
+                            <span data-attr-class="'badge ' + row.tone">{{ row.status }}</span>
+                        </div>
+                        <progress data-attr-value="row.progress"/>
+                        <div class="flex items-center justify-between gap-4 item-detail">
+                            <span>Frame {{ row.frames }}</span>
+                            <span>{{ row.created }}</span>
+                        </div>
+                    </div>
+                    <btn size="small" variant="primary" icon="download" data-if="row.status == 'Done'" data-attrif-disabled="linking.pending" data-event-click="downloadZip(row.id)">Download zip</btn>
+                    <btn size="small" variant="primary" icon="folder" data-if="row.status == 'Needs a fix'" data-attrif-disabled="uploadStep != 0 && uploadStep != 6" data-event-click="addMissingFiles(row.id)">Add files</btn>
+                    <btn size="small" variant="secondary" icon="zap" data-if="row.status == 'Needs a fix'" data-attrif-disabled="forcing.pending" data-event-click="renderAnyway(row.id)">Render anyway</btn>
+                    <btn size="small" variant="primary" icon="refresh-cw" data-if="row.status == 'Failed' || row.status == 'Cancelled' || row.status == 'Needs a fix'" data-attrif-disabled="resubmitting.pending" data-event-click="retryJob(row.id)">Retry</btn>
+                </div>
             </div>
         </section>
         <section class="content-section">
